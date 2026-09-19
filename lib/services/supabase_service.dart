@@ -290,6 +290,10 @@ class SupabaseService {
     required Function(String) onStatusUpdate,
     required DateTime startTime,
   }) async {
+    if (!HealthHelper.isSupported) {
+      onStatusUpdate('Synchronizace s ${HealthHelper.providerName} není na této platformě podporována.');
+      return 0;
+    }
     final client = Supabase.instance.client;
     try {
       onStatusUpdate('Ověřuji přihlášení...');

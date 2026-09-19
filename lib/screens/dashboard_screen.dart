@@ -37,7 +37,7 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
 
   Future<void> _initializeDashboard() async {
     await _loadLastSyncTime();
-    if (!mounted || !widget.syncOnStart) return;
+    if (!mounted || !widget.syncOnStart || !HealthHelper.isSupported) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _syncGoogleHealthConnect(); // Synchronizuje data z Health Connect při prvním načtení stránky
@@ -195,7 +195,7 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
   }
 
   Future<void> _syncGoogleHealthConnect() async {
-    if (!mounted) return;
+    if (!mounted || !HealthHelper.isSupported) return;
     setState(() => _isSyncingHealth = true);
 
     try {

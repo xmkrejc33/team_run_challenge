@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:health/health.dart';
@@ -6,6 +7,8 @@ import 'platform.dart';
 class HealthHelper {
   static const MethodChannel _healthChannel = MethodChannel('team_run_challenge/health_connect');
   static final Health _health = Health();
+
+  static bool get isSupported => !kIsWeb && (isAndroid || isIOS);
 
   static String get providerName => isIOS ? 'Apple Health' : 'Health Connect';
 
@@ -72,6 +75,7 @@ class HealthHelper {
   }
 
   static Future<bool> checkHealthConnectAvailability() async {
+    if (!isSupported) return false;
     if (isIOS) {
       return true;
     }
@@ -88,6 +92,7 @@ class HealthHelper {
   }
 
   static Future<bool> requestDistanceAccess() async {
+    if (!isSupported) return false;
     if (isIOS) {
       return _requestHealthKitDistanceAccess();
     }
@@ -148,6 +153,7 @@ class HealthHelper {
     required DateTime startTime,
     required DateTime endTime,
   }) async {
+    if (!isSupported) return const <HealthDataPoint>[];
     debugPrint('HealthHelper: fetching types=${types.map((e) => e.name).toList()} from=${startTime.toIso8601String()} to=${endTime.toIso8601String()}');
     try {
       await _health.configure();
@@ -164,6 +170,7 @@ class HealthHelper {
     required DateTime startTime,
     required DateTime endTime,
   }) async {
+    if (!isSupported) return const <HealthDataPoint>[];
     if (!await requestDistanceAccess()) {
       throw Exception(
         isIOS
