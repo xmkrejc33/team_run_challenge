@@ -121,7 +121,7 @@ Získejte tyto údaje:
 - Datum začátku,
 - Datum konce.
 
-V aplikaci Zkratky se dynamické hodnoty zobrazují jako modré bubliny. Tyto modré proměnné použijete později ve slovníku.
+V aplikaci Zkratky se dynamické hodnoty zobrazují jako modré bubliny. Tyto modré proměnné použijete později v JSON požadavku.
 
 6. VZDÁLENOST V METRECH
 -----------------------
@@ -174,11 +174,6 @@ Pokud iOS nenabízí ISO 8601 přímo, použijte vlastní formát:
 
 8. VYTVOŘENÍ UNIKÁTNÍHO ID AKTIVITY
 ------------------------------------
-
-Aby se stejný běh při opakovaném spuštění nevložil dvakrát, vytvořte externalId.
-
-Znovu naformátujte Datum začátku například jako:
-
    yyyyMMdd-HHmmss
 
 Získáte například:
@@ -197,32 +192,23 @@ Výsledná hodnota bude například:
 
 Tuto hodnotu použijete jako externalId.
 
-9. VYTVOŘENÍ SLOVNÍKU S DATY
-----------------------------
+9. PŘIPRAVENÍ HODNOT PRO POŽADAVEK
+-----------------------------------
 
-Přidejte akci:
+Samostatnou akci Slovník pro tělo požadavku nevytvářejte. Hodnoty vložíte jako
+jednotlivé položky přímo do JSON těla akce Získat obsah URL v dalším kroku.
 
-   Slovník
+Připravte si tyto hodnoty:
 
-Do slovníku vložte tyto položky:
+- token: osobní token z webové aplikace,
+- distanceMeters: vzdálenost jako číslo v metrech, například 5230; bez jednotky,
+  bez textu km a s desetinnou tečkou, pokud je potřeba,
+- startTime: začátek běhu ve formátu ISO 8601,
+- endTime: konec běhu ve formátu ISO 8601,
+- activityType: text running,
+- externalId: unikátní ID aktivity vytvořené v předchozím kroku.
 
-   token          váš osobní token
-   distanceMeters vzdálenost běhu v metrech
-   startTime      začátek běhu ve formátu ISO 8601
-   endTime        konec běhu ve formátu ISO 8601
-   activityType   running
-   externalId     unikátní ID aktivity
-
-Přesný význam položek:
-
-- token: vložte osobní token z webové aplikace,
-- distanceMeters: použijte modrou proměnnou s metry,
-- startTime: použijte modrou proměnnou s formátovaným začátkem,
-- endTime: použijte modrou proměnnou s formátovaným koncem,
-- activityType: obyčejný text running,
-- externalId: použijte modrou proměnnou s vytvořeným ID.
-
-Výsledný slovník bude po dosazení hodnot odpovídat tomuto JSON:
+Výsledné tělo požadavku musí mít tuto strukturu:
 
 {
   "token": "OSOBNI_TOKEN",
@@ -233,12 +219,13 @@ Výsledný slovník bude po dosazení hodnot odpovídat tomuto JSON:
   "externalId": "apple-health-20260911-172000"
 }
 
-Hodnoty v hranatých závorkách jsou pouze popis. Ve skutečné Zkratce vyberte modré proměnné z předchozích akcí.
+Hodnoty v hranatých závorkách jsou pouze popis. Ve skutečné Zkratce vložte
+modré proměnné nebo text do odpovídajících hodnot.
 
 10. ODESLÁNÍ DAT NA SUPABASE
 ----------------------------
 
-Za akci Slovník přidejte:
+Přidejte akci:
 
    Získat obsah URL
 
@@ -252,19 +239,27 @@ Metoda:
 
    POST
 
-Tělo požadavku:
+Tělo požadavku nastavte na JSON. Pak přidejte šest samostatných dvojic klíč a
+hodnota:
 
-   JSON
+   token          -> osobní token
+   distanceMeters -> vzdálenost v metrech
+   startTime      -> ISO začátek běhu
+   endTime        -> ISO konec běhu
+   activityType   -> running
+   externalId     -> unikátní ID aktivity
 
-Do JSON těla vložte celý Slovník z předchozí akce. Nevytvářejte jednotlivé parametry ručně. Jako JSON obsah vyberte proměnnou Slovník.
+Každý název vlevo je samostatný klíč JSON; hodnota vpravo je odpovídající text
+nebo modrá proměnná. Nevkládejte celý Slovník jako jednu položku ani jako klíč.
+Tím by se hodnoty zabalily do další úrovně a funkce by nenašla top-level pole
+token, distanceMeters, startTime, endTime, activityType a externalId.
 
 Logické nastavení akce:
 
    Získat obsah URL
      URL: https://xfnfzgragzlwhefniawp.supabase.co/functions/v1/import-health-shortcut
      Metoda: POST
-     Tělo požadavku: JSON
-     JSON: Slovník
+   Tělo požadavku: JSON se šesti dvojicemi klíč/hodnota
 
 Není potřeba přidávat Authorization hlavičku. Přístup ověřuje osobní token uvnitř JSON.
 
@@ -318,7 +313,7 @@ Doporučená celá sekvence akcí:
 10. Formátovat začátek do ISO 8601
 11. Formátovat konec do ISO 8601
 12. Vytvořit externalId
-13. Vytvořit slovník
+13. Vyplnit šest JSON dvojic klíč/hodnota
 14. Získat obsah URL
 15. Zobrazit výsledek
 16. Otevřít URL
@@ -378,7 +373,7 @@ Najít poslední běžecký trénink
 → Převést vzdálenost na metry
 → Naformátovat datum
 → Vytvořit externalId
-→ Vytvořit Slovník
+→ Vyplnit šest JSON dvojic klíč/hodnota
 → Získat obsah URL přes POST
 → Zobrazit výsledek
 → Otevřít webovou aplikaci

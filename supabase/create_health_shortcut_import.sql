@@ -28,6 +28,10 @@ alter table public.health_shortcut_imports enable row level security;
 revoke all on public.health_shortcut_tokens from anon, authenticated;
 revoke all on public.health_shortcut_imports from anon, authenticated;
 
+-- Only the Edge Functions (service_role) access these tables.
+grant select, insert, update, delete on public.health_shortcut_tokens to service_role;
+grant select, insert, update, delete on public.health_shortcut_imports to service_role;
+
 notify pgrst, 'reload schema';
 
 commit;

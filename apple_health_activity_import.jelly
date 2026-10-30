@@ -1,0 +1,51 @@
+import Shortcuts
+#Color: orange, #Icon: shortcuts
+
+// Team Run Challenge Apple Health activity import
+// This draft tests the complete Supabase POST flow using values entered at run time.
+// Jellycuts Support in VS Code provides syntax support and the Jelly Bridge;
+// exporting/running still requires Jellycuts on an iPhone or iPad.
+//
+// Health finder note:
+// The installed Jellycuts reference/snippets do not document a Find Health Samples
+// action or its parameters. Do not replace the prompts with a guessed action name.
+// Once the script is open in Jellycuts on iOS, use its action picker/reference to
+// replace the four activity prompts with the supported Health sample action and
+// sampleDetail outputs (distance, start date, end date). Keep the payload and POST
+// section below unchanged.
+
+var importURL = "https://xfnfzgragzlwhefniawp.supabase.co/functions/v1/import-health-shortcut"
+var appURL = "https://xmkrejc33.github.io/team_run_challenge/"
+var publishableKey = "sb_publishable_3BzkICJSF9v52DDBZwPcrg_Zyi_JgJi"
+
+askForInput(prompt: "Vlož svůj osobní Apple Health token", type: Text, default: "") >> token
+askForInput(prompt: "Vzdálenost v metrech (např. 5230)", type: Number, default: 0, allowDecimal: true, allowNegative: false) >> distanceMeters
+askForInput(prompt: "Začátek běhu v ISO 8601 (např. 2026-10-07T16:05:00+02:00)", type: Text, default: "") >> startTime
+askForInput(prompt: "Konec běhu v ISO 8601 (např. 2026-10-07T16:35:00+02:00)", type: Text, default: "") >> endTime
+
+// Stable for retries of the same activity; a second run at a different time gets a new ID.
+var externalId = "apple-health-${startTime}"
+
+var payload = {
+    "token": "${token}",
+    "distanceMeters": "${distanceMeters}",
+    "startTime": "${startTime}",
+    "endTime": "${endTime}",
+    "activityType": "running",
+    "externalId": "${externalId}"
+}
+
+downloadURL(
+    url: importURL,
+    method: POST,
+    headers: {
+        "apikey": publishableKey,
+        "Content-Type": "application/json"
+    },
+    requestType: Json,
+    requestJSON: payload,
+    requestVar: importResponse
+) >> importResponse
+
+showResult(text: "${importResponse}")
+openURL(url: appURL)

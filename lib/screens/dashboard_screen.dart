@@ -131,14 +131,14 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
     try {
       final data = await SupabaseService.loadActivitiesSafe(ascending: false); // Načítá aktivity ze databáze
       final profiles = await _supabaseProfilesForAvatars();
-      final avatarByRunner = <String, String>{
+      final avatarByUser = <String, String>{
         for (final profile in profiles)
-          if ((profile['runner_name'] ?? '').toString().trim().isNotEmpty &&
+          if ((profile['user_id'] ?? '').toString().trim().isNotEmpty &&
               (profile['avatar_base64'] ?? '').toString().trim().isNotEmpty)
-            profile['runner_name'].toString().trim().toLowerCase(): profile['avatar_base64'].toString(),
+            profile['user_id'].toString(): profile['avatar_base64'].toString(),
       };
       for (final activity in data) {
-        activity['avatar_base64'] = avatarByRunner[activity['runner_name'].toString().trim().toLowerCase()];
+        activity['avatar_base64'] = avatarByUser[activity['user_id']?.toString()];
       }
       _dashboardActivitiesError = null; // Resetuje chybu při načítání aktivit pro domovskou stránku
       return data;
@@ -153,7 +153,7 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
     try {
       final rows = await SupabaseService.client
           .from('profiles')
-          .select('runner_name, avatar_base64');
+          .select('user_id, runner_name, avatar_base64');
       return List<Map<String, dynamic>>.from(rows);
     } catch (e) {
       debugPrint('Dashboard avatar profiles load failed: $e');
@@ -179,6 +179,7 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
       lastSyncAt ??= (await SupabaseService.loadLastActivityUploadAt(
         runnerName: (profile['runner_name'] ?? '').toString(),
         teamName: (profile['team_name'] ?? '').toString(),
+        userId: (profile['user_id'] ?? '').toString(),
       ))?.toLocal();
       if (mounted) setState(() => _lastSyncAt = lastSyncAt);
     } catch (e) {
@@ -204,10 +205,17 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
       final teamName = (profile['team_name'] ?? 'Neznámý tým').toString();
       debugPrint('Health sync: using shared restoreActivities handler');
 
+      // I když se lastSyncAt posunulo blízko "teď", vždy prohledej alespoň
+      // posledních pár dní zpětně - zdravotní data (Wear OS, jiné aplikace)
+      // se do Health Connect mohou propsat se zpožděním.
+      // TODO: vrátit to na synchronizaci od data poslední synchronizace.
+      final minLookback = DateTime.now().subtract(const Duration(days: 60));
+      final effectiveStartTime = _lastSyncAt!.isBefore(minLookback) ? _lastSyncAt! : minLookback;
+
       final insertedCount = await SupabaseService.restoreActivities(
         runnerName: runnerName,
         teamName: teamName,
-        startTime: _lastSyncAt!,
+        startTime: effectiveStartTime,
         onStatusUpdate: (status) => debugPrint('Health sync: $status'),
       );
 
@@ -376,6 +384,9 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
                   final selectedTeamLabels = _selectedChallengeTeamLabels();
                   final challengeStartValue = selectedChallenge?['start_date']?.toString() ?? '';
                   final challengeStartDate = DateTime.tryParse(challengeStartValue)?.toLocal();
+                  final challengeEndDate = DateTime.tryParse(
+                    (selectedChallenge?['end_date'] ?? '').toString(),
+                  )?.toLocal();
 
                   if (selectedTeamLabels.isEmpty) {
                     return const Text('Pro vybranou výzvu nejsou přiřazeny žádné týmy.');
@@ -391,13 +402,11 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
                     final teamNameKey = teamNameRaw.toLowerCase();
                     if (!selectedTeamNames.contains(teamNameKey)) continue;
 
-                    if (challengeStartDate != null) {
-                      final rawTime = (act['start_time'] ?? act['created_at'] ?? '').toString();
-                      final activityTime = DateTime.tryParse(rawTime)?.toLocal();
-                      if (activityTime == null || activityTime.isBefore(challengeStartDate)) {
-                        continue;
-                      }
-                    }
+                    final rawTime = (act['start_time'] ?? act['created_at'] ?? '').toString();
+                    final activityTime = DateTime.tryParse(rawTime)?.toLocal();
+                    if ((challengeStartDate != null || challengeEndDate != null) && activityTime == null) continue;
+                    if (challengeStartDate != null && activityTime!.isBefore(challengeStartDate)) continue;
+                    if (challengeEndDate != null && activityTime!.isAfter(challengeEndDate)) continue;
 
                     final kmValue = (act['km'] as num?)?.toDouble() ?? 0.0;
                     kmByTeam[teamNameKey] = (kmByTeam[teamNameKey] ?? 0.0) + kmValue;
@@ -454,6 +463,9 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
                   final selectedTeamNames = _selectedChallengeTeamNames();
                   final challengeStartValue = selectedChallenge?['start_date']?.toString() ?? '';
                   final challengeStartDate = DateTime.tryParse(challengeStartValue)?.toLocal();
+                  final challengeEndDate = DateTime.tryParse(
+                    (selectedChallenge?['end_date'] ?? '').toString(),
+                  )?.toLocal();
 
                   final activities = (snapshot.data ?? const <Map<String, dynamic>>[])
                       .where((act) {
@@ -462,13 +474,13 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
                       return false;
                     }
 
-                    if (challengeStartDate == null) return true;
-
                     final rawTime = (act['start_time'] ?? act['end_time'] ?? act['created_at'] ?? '').toString();
                     if (rawTime.isEmpty) return false;
                     final activityTime = DateTime.tryParse(rawTime)?.toLocal();
                     if (activityTime == null) return false;
-                    return !activityTime.isBefore(challengeStartDate);
+                    if (challengeStartDate != null && activityTime.isBefore(challengeStartDate)) return false;
+                    if (challengeEndDate != null && activityTime.isAfter(challengeEndDate)) return false;
+                    return true;
                   }).toList();
 
                   if (activities.isEmpty) {

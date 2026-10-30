@@ -27,8 +27,8 @@ class _ChallengesScreenState extends State<ChallengesScreen> {
     try {
       final challengeList = await SupabaseService.loadChallengesSafe(ascending: true);
       final activities = await SupabaseService.loadActivitiesSafe(ascending: false);
-      final teamKmByChallenge = _buildChallengeTeamKmMap(challengeList, activities);
       await _syncChallengeStatus(challengeList, activities);
+      final teamKmByChallenge = _buildChallengeTeamKmMap(challengeList, activities);
 
       setState(() {
         _challenges = challengeList;
@@ -49,13 +49,16 @@ class _ChallengesScreenState extends State<ChallengesScreen> {
       final id = c['id'] as int;
       final teams = parseCsvLowerSet(c['team_names'] ?? '');
       final start = DateTime.tryParse(c['start_date'] ?? '')?.toLocal();
+      final end = DateTime.tryParse((c['end_date'] ?? '').toString())?.toLocal();
       final kmMap = { for (var t in teams) t: 0.0 };
 
       for (var a in activities) {
         final tName = (a['team_name'] ?? '').toString().trim().toLowerCase();
         if (!teams.contains(tName)) continue;
         final aTime = DateTime.tryParse((a['start_time'] ?? a['created_at'] ?? '').toString())?.toLocal();
-        if (start != null && aTime != null && aTime.isBefore(start)) continue;
+        if ((start != null || end != null) && aTime == null) continue;
+        if (start != null && aTime!.isBefore(start)) continue;
+        if (end != null && aTime!.isAfter(end)) continue;
         kmMap[tName] = (kmMap[tName] ?? 0.0) + (a['km'] as num).toDouble();
       }
       map[id] = kmMap;
@@ -120,11 +123,16 @@ class _ChallengesScreenState extends State<ChallengesScreen> {
     final start = DateTime.tryParse((challenge['start_date'] ?? '').toString())?.toLocal();
     final target = (challenge['distance'] as num?)?.toDouble() ?? 0.0;
     final teams = parseCsvLowerSet(challenge['team_names'] ?? '');
+    final end = DateTime.tryParse((challenge['end_date'] ?? '').toString())?.toLocal();
     final totals = {for (final team in teams) team: 0.0};
     final relevantActivities = activities.where((activity) {
       final team = (activity['team_name'] ?? '').toString().trim().toLowerCase();
       final time = DateTime.tryParse((activity['start_time'] ?? activity['created_at'] ?? '').toString())?.toLocal();
-      return teams.contains(team) && (start == null || time == null || !time.isBefore(start));
+      if (!teams.contains(team)) return false;
+      if ((start != null || end != null) && time == null) return false;
+      if (start != null && time!.isBefore(start)) return false;
+      if (end != null && time!.isAfter(end)) return false;
+      return true;
     }).toList()
       ..sort((left, right) {
         final leftTime = DateTime.tryParse((left['start_time'] ?? left['created_at'] ?? '').toString());

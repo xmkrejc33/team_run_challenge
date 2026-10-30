@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:health/health.dart';
 import '../utils/helpers.dart';
 import '../utils/health_helper.dart';
+import '../utils/platform.dart';
 
 const String kSupabaseUrl = 'https://xfnfzgragzlwhefniawp.supabase.co';
 const String kSupabasePublishableKey =
@@ -70,10 +70,12 @@ class SupabaseService {
   static Future<DateTime?> loadLastActivityUploadAt({
     required String runnerName,
     required String teamName,
+    required String userId,
   }) async {
     final activities = await loadActivitiesSafe(
       runnerName: runnerName,
       teamName: teamName,
+      userId: userId,
       ascending: false,
     );
     DateTime? latestUploadAt;
@@ -89,16 +91,35 @@ class SupabaseService {
     return latestUploadAt;
   }
 
+  // Aktivity se nemažou fyzicky, jen se označí jako deleted, aby je sync znovu neobnovil.
   static Future<void> deleteCurrentUserActivities({
     required String runnerName,
     required String teamName,
   }) async {
-    await requireAuthenticatedUserId();
+    final userId = await requireAuthenticatedUserId();
     await client
         .from('activities')
-        .delete()
+        .update({'deleted': true})
+        .eq('user_id', userId)
         .eq('runner_name', runnerName.trim())
         .eq('team_name', teamName.trim());
+  }
+
+  static Future<void> deleteActivityById(int id) async {
+    final userId = await requireAuthenticatedUserId();
+    await client.from('activities').update({'deleted': true}).eq('id', id).eq('user_id', userId);
+  }
+
+  static Future<void> deleteActivitiesByIds(List<int> ids) async {
+    if (ids.isEmpty) return;
+    final userId = await requireAuthenticatedUserId();
+    await client.from('activities').update({'deleted': true}).inFilter('id', ids).eq('user_id', userId);
+  }
+
+  static Future<void> restoreActivitiesByIds(List<int> ids) async {
+    if (ids.isEmpty) return;
+    final userId = await requireAuthenticatedUserId();
+    await client.from('activities').update({'deleted': false}).inFilter('id', ids).eq('user_id', userId);
   }
 
   static Future<String> requireAuthenticatedUserId() async {
@@ -212,26 +233,28 @@ class SupabaseService {
   static Future<List<Map<String, dynamic>>> loadActivitiesSafe({
     String? runnerName,
     String? teamName,
+    String? userId,
     bool ascending = false,
+    bool includeDeleted = false,
   }) async {
     await requireAuthenticatedUserId();
 
     final data = await _loadWithFallbacks([
       _FallbackAttempt(
         context: 'activities select failed',
-        load: () => client.from('activities').select('id, team_name, runner_name, km, start_time, end_time, created_at'),
+        load: () => client.from('activities').select('id, user_id, team_name, runner_name, km, start_time, end_time, created_at, deleted'),
       ),
       _FallbackAttempt(
         context: 'activities public REST read failed',
         load: () => fetchPublicRows(
           table: 'activities',
-          select: 'id,team_name,runner_name,km,start_time,end_time,created_at',
+          select: 'id,user_id,team_name,runner_name,km,start_time,end_time,created_at,deleted',
           orderColumn: null,
         ),
       ),
       _FallbackAttempt(
         context: 'activities minimal read failed',
-        load: () => client.from('activities').select('team_name, runner_name, km, start_time, end_time, created_at'),
+        load: () => client.from('activities').select('user_id, team_name, runner_name, km, start_time, end_time, created_at, deleted'),
       ),
     ], 'activities load');
 
@@ -239,12 +262,16 @@ class SupabaseService {
       final normalized = Map<String, dynamic>.from(row);
       normalized['team_name'] = (normalized['team_name'] ?? '').toString();
       normalized['runner_name'] = (normalized['runner_name'] ?? '').toString();
+      normalized['user_id'] = normalized['user_id']?.toString();
       normalized['km'] = (normalized['km'] as num?)?.toDouble() ?? 0.0;
+      normalized['deleted'] = normalized['deleted'] == true;
       return normalized;
     }).where((activity) {
       final matchesRunner = runnerName == null || runnerName.isEmpty || activity['runner_name'] == runnerName;
       final matchesTeam = teamName == null || teamName.isEmpty || activity['team_name'] == teamName;
-      return matchesRunner && matchesTeam;
+      final matchesUser = userId == null || activity['user_id'] == userId;
+      final matchesDeleted = includeDeleted || activity['deleted'] != true;
+      return matchesRunner && matchesTeam && matchesUser && matchesDeleted;
     }).toList();
     activities.sort((left, right) {
       final leftTime = DateTime.tryParse((left['start_time'] ?? '').toString());
@@ -304,34 +331,49 @@ class SupabaseService {
 
       final now = DateTime.now();
 
-      onStatusUpdate('Načítám data z ${HealthHelper.providerName}...');
-      final healthData = await HealthHelper.loadDistanceData(
-        startTime: startTime,
-        endTime: now,
-      );
-      debugPrint('Activity restore: Health returned ${healthData.length} points');
+      onStatusUpdate('Ověřuji přístup k ${HealthHelper.providerName}...');
+      if (!await HealthHelper.requestDistanceAccess()) {
+        throw Exception('Health Connect nepovolil čtení vzdálenosti nebo historických dat.');
+      }
+
+      onStatusUpdate('Hledám běžecké aktivity (ExerciseSession Running)...');
+      final runningSessions = await _loadRunningSessionRanges(startTime, now);
+      debugPrint('Activity restore: found ${runningSessions.length} running sessions');
+      if (runningSessions.isEmpty) {
+        onStatusUpdate('V ${HealthHelper.providerName} nebyla nalezena žádná běžecká aktivita (typ Running).');
+        return 0;
+      }
 
       final safeRunnerName = runnerName.trim();
       final safeTeamName = teamName.trim();
+      final userId = await requireAuthenticatedUserId();
 
+      // Zahrnujeme i smazané aktivity, aby se ručně smazaný import znovu neobnovil.
       final existingActivities = await loadActivitiesSafe(
         runnerName: safeRunnerName,
+        userId: userId,
         ascending: false,
+        includeDeleted: true,
       );
       final existingActivityKeys = existingActivities.map(_activityTimeKey).toSet();
       final sourceActivityKeys = <String>{};
       final List<Map<String, dynamic>> toInsert = [];
 
-      // Zpracování dat a vynechání již uložených záznamů.
-      for (final point in healthData) {
-        if (point.value is! NumericHealthValue) continue;
-
-        final meters = (point.value as NumericHealthValue).numericValue.toDouble();
-        if (meters <= 10) continue;
-
-        final start = point.dateFrom.toUtc();
-        final end = point.dateTo.toUtc();
+      // Pro každý nalezený běh dohledáme vzdálenost pouze v jeho časovém rozsahu.
+      onStatusUpdate('Načítám vzdálenost pro ${runningSessions.length} nalezených běhů...');
+      for (final session in runningSessions) {
+        final start = session.start.toUtc();
+        final end = session.end.toUtc();
         if (start.isAfter(end)) continue;
+
+        // Nativní dotaz omezený na aplikaci, která běh zapsala - zamezuje
+        // dvojímu součtu vzdálenosti z více zdrojů (telefon + hodinky apod.).
+        final meters = await HealthHelper.loadSessionDistanceMetersNative(
+          start: session.start,
+          end: session.end,
+          originPackage: session.originPackage,
+        );
+        if (meters <= 10) continue;
 
         final km = meters / 1000.0;
         if (km <= 0 || safeRunnerName.isEmpty || safeTeamName.isEmpty) continue;
@@ -342,6 +384,7 @@ class SupabaseService {
         }
 
         toInsert.add({
+          'user_id': userId,
           'team_name': safeTeamName,
           'runner_name': safeRunnerName,
           'km': double.parse(km.toStringAsFixed(3)),
@@ -351,11 +394,7 @@ class SupabaseService {
       }
 
       if (toInsert.isEmpty) {
-        onStatusUpdate(
-          healthData.isEmpty
-              ? 'V ${HealthHelper.providerName} nebyla nalezena žádná data o vzdálenosti.'
-              : 'Všechny nalezené aktivity už jsou v databázi.',
-        );
+        onStatusUpdate('Nalezené běhy neobsahovaly žádnou naměřenou vzdálenost.');
         return 0;
       }
 
@@ -393,6 +432,11 @@ class SupabaseService {
       onStatusUpdate(formatBackendError(e, context: 'Uložení aktivit selhalo'));
       rethrow;
     }
+  }
+
+  static Future<List<RunningSession>> _loadRunningSessionRanges(DateTime startTime, DateTime endTime) async {
+    if (!isAndroid) return const <RunningSession>[];
+    return HealthHelper.loadRunningSessionsFromNative(startTime, endTime);
   }
 
   static String _activityTimeKey(Map<String, dynamic> activity) {

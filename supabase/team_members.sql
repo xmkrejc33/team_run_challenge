@@ -12,6 +12,10 @@ where user_id is not null;
 
 alter table public.team_members enable row level security;
 
+grant select, insert, update, delete on public.team_members to authenticated;
+grant select, insert, update, delete on public.team_members to service_role;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+
 drop policy if exists "read team members" on public.team_members;
 create policy "read team members"
 on public.team_members

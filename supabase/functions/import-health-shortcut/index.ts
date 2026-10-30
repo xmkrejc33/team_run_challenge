@@ -47,20 +47,42 @@ Deno.serve(async (request) => {
   const startTime = new Date(textValue(payload.startTime));
   const endTime = new Date(textValue(payload.endTime));
 
-  if (token.length < 32 || externalId.length < 8 || externalId.length > 200) {
-    return response(400, { ok: false, error: 'Neplatný token nebo identifikátor aktivity.' });
-  }
-  if (!allowedActivityTypes.has(activityType)) {
-    return response(400, { ok: false, error: 'Podporován je pouze běh.' });
-  }
-  if (!Number.isFinite(distanceMeters) || distanceMeters <= 10 || distanceMeters > 500000) {
-    return response(400, { ok: false, error: 'Vzdálenost musí být mezi 10 m a 500 km.' });
-  }
-  if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime()) || startTime >= endTime) {
-    return response(400, { ok: false, error: 'Čas začátku nebo konce aktivity není platný.' });
-  }
-  if (endTime.getTime() - startTime.getTime() > 24 * 60 * 60 * 1000) {
-    return response(400, { ok: false, error: 'Aktivita nesmí trvat déle než 24 hodin.' });
+  console.log('Import request received:', {
+    tokenPresent: token.length > 0,
+    tokenLength: token.length,
+    externalId,
+    externalIdLength: externalId.length,
+    activityType,
+    distanceType: typeof payload.distanceMeters,
+    distanceIsFinite: Number.isFinite(distanceMeters),
+    distanceMeters,
+    startTimeRaw: textValue(payload.startTime),
+    endTimeRaw: textValue(payload.endTime),
+  });
+
+  const validationErrors: string[] = [];
+  if (token.length < 32) validationErrors.push('token');
+  if (externalId.length < 8 || externalId.length > 200) validationErrors.push('externalId');
+  if (!allowedActivityTypes.has(activityType)) validationErrors.push('activityType');
+  if (!Number.isFinite(distanceMeters) || distanceMeters <= 10 || distanceMeters > 500000) validationErrors.push('distanceMeters');
+  if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime()) || startTime >= endTime) validationErrors.push('startTime/endTime');
+  if (endTime.getTime() - startTime.getTime() > 24 * 60 * 60 * 1000) validationErrors.push('duration');
+
+  if (validationErrors.length > 0) {
+    console.warn('Rejected import request:', {
+      invalidFields: validationErrors,
+      tokenLength: token.length,
+      externalIdLength: externalId.length,
+      activityType,
+      distanceType: typeof payload.distanceMeters,
+      distanceMeters,
+      startTimeRaw: textValue(payload.startTime),
+      endTimeRaw: textValue(payload.endTime),
+    });
+    return response(400, {
+      ok: false,
+      error: `Neplatné pole: ${validationErrors.join(', ')}.`,
+    });
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
@@ -115,6 +137,7 @@ Deno.serve(async (request) => {
   const { data: activity, error: activityError } = await client
     .from('activities')
     .insert({
+      user_id: userId,
       team_name: textValue(profile.team_name),
       runner_name: textValue(profile.runner_name),
       km: Number((distanceMeters / 1000).toFixed(3)),

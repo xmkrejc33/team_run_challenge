@@ -22,8 +22,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _isSavingProfile = false;
   List<Map<String, dynamic>> _availableTeams = [];
   List<Map<String, dynamic>> _userActivities = [];
+  Map<int, bool> _activityKeptById = {};
   int? _selectedTeamId;
   int? _initialTeamId;
+  bool _isEditingActivities = false;
+  bool _isLoadingActivityEdit = false;
+  bool _isSavingActivities = false;
 
   @override
   void initState() {
@@ -40,13 +44,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
       runnerName = (profile['runner_name'] ?? '').toString().trim();
       _nameController.text = runnerName;
       _avatarBase64 = profile['avatar_base64']?.toString();
-      _selectedTeamId = profile['team_id'] is int ? profile['team_id'] : int.tryParse(profile['team_id']?.toString() ?? '');
+      _selectedTeamId = profile['team_id'] is int
+          ? profile['team_id']
+          : int.tryParse(profile['team_id']?.toString() ?? '');
       _initialTeamId = _selectedTeamId;
     }
 
     final teams = await SupabaseService.loadTeamsSafe();
     final activities = await SupabaseService.loadActivitiesSafe(
       runnerName: runnerName,
+      userId: user?.id,
       ascending: false,
     );
 
@@ -61,7 +68,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _saveProfile() async {
     setState(() => _isSavingProfile = true);
     try {
-      final selectedTeam = _availableTeams.firstWhere((t) => t['id'] == _selectedTeamId);
+      final selectedTeam =
+          _availableTeams.firstWhere((t) => t['id'] == _selectedTeamId);
       await SupabaseService.saveCurrentProfile(
         runnerName: _nameController.text.trim(),
         teamId: _selectedTeamId,
@@ -70,9 +78,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       if (_selectedTeamId != _initialTeamId) _initialTeamId = _selectedTeamId;
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil uložen.')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Profil uložen.')));
       }
-    } catch (e) { debugPrint(e.toString()); }
+    } catch (e) {
+      debugPrint(e.toString());
+    }
     if (mounted) setState(() => _isSavingProfile = false);
   }
 
@@ -118,92 +129,306 @@ class _ProfileScreenState extends State<ProfileScreen> {
         leading: buildBackToDashboardButton(context),
         actions: [buildAppMenu(context)],
       ),
-      body: _isLoading ? const Center(child: CircularProgressIndicator()) : SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(children: [
-          GestureDetector(
-            onTap: _pickProfileImage,
-            child: Stack(
-              alignment: Alignment.bottomRight,
-              children: [
-                CircleAvatar(
-                  radius: 46,
-                  backgroundImage: _profileImage(),
-                  child: _profileImage() == null ? const Icon(Icons.person, size: 46) : null,
-                ),
-                Container(
-                  decoration: const BoxDecoration(
-                    color: Colors.orange,
-                    shape: BoxShape.circle,
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(children: [
+                GestureDetector(
+                  onTap: _pickProfileImage,
+                  child: Stack(
+                    alignment: Alignment.bottomRight,
+                    children: [
+                      CircleAvatar(
+                        radius: 46,
+                        backgroundImage: _profileImage(),
+                        child: _profileImage() == null
+                            ? const Icon(Icons.person, size: 46)
+                            : null,
+                      ),
+                      Container(
+                        decoration: const BoxDecoration(
+                          color: Colors.orange,
+                          shape: BoxShape.circle,
+                        ),
+                        padding: const EdgeInsets.all(7),
+                        child: const Icon(Icons.edit,
+                            color: Colors.white, size: 18),
+                      ),
+                    ],
                   ),
-                  padding: const EdgeInsets.all(7),
-                  child: const Icon(Icons.edit, color: Colors.white, size: 18),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(controller: _nameController, decoration: const InputDecoration(labelText: 'Jméno', border: OutlineInputBorder())),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<int>(
-            initialValue: _selectedTeamId,
-            items: _availableTeams.map((t) => DropdownMenuItem<int>(value: t['id'] as int, child: Text(t['name']))).toList(),
-            onChanged: (v) => setState(() => _selectedTeamId = v),
-            decoration: const InputDecoration(labelText: 'Tým', border: OutlineInputBorder()),
-          ),
-          const SizedBox(height: 20),
-          ElevatedButton(
-            onPressed: _isSavingProfile ? null : _saveProfile,
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
-            child: const Text('Uložit změny'),
-          ),
-          const SizedBox(height: 20),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Moje aktivity',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (_userActivities.isEmpty)
-            const Text('Zatím nemáte žádné aktivity.')
-          else
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _userActivities.length,
-              itemBuilder: (context, index) {
-                final activity = _userActivities[index];
-                final teamName = (activity['team_name'] ?? 'Neznámý tým').toString();
-                final km = (activity['km'] as num?)?.toDouble() ?? 0.0;
-                final startTime = activity['start_time'] ?? activity['created_at'] ?? '';
-                final formattedDate = _formatActivityDate(startTime.toString());
+                const SizedBox(height: 16),
+                TextField(
+                    controller: _nameController,
+                    decoration: const InputDecoration(
+                        labelText: 'Jméno', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<int>(
+                  initialValue: _selectedTeamId,
+                  items: _availableTeams
+                      .map((t) => DropdownMenuItem<int>(
+                          value: t['id'] as int, child: Text(t['name'])))
+                      .toList(),
+                  onChanged: (v) => setState(() => _selectedTeamId = v),
+                  decoration: const InputDecoration(
+                      labelText: 'Tým', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton(
+                  onPressed: _isSavingProfile ? null : _saveProfile,
+                  style:
+                      ElevatedButton.styleFrom(backgroundColor: Colors.orange),
+                  child: const Text('Uložit změny'),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Moje aktivity',
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    if (!_isEditingActivities)
+                      TextButton.icon(
+                        onPressed: _isLoadingActivityEdit
+                            ? null
+                            : _startEditingActivities,
+                        icon: _isLoadingActivityEdit
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.edit),
+                        label: const Text('Upravit aktivity'),
+                      )
+                    else ...[
+                      TextButton(
+                        onPressed: _isSavingActivities
+                            ? null
+                            : _cancelEditingActivities,
+                        child: const Text('Zrušit'),
+                      ),
+                      const SizedBox(width: 4),
+                      ElevatedButton(
+                        onPressed:
+                            _isSavingActivities ? null : _saveActivityChanges,
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.orange),
+                        child: _isSavingActivities
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2))
+                            : const Text('Uložit'),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (_userActivities.isEmpty && !_isEditingActivities)
+                  const Text('Zatím nemáte žádné aktivity.')
+                else
+                  ListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: _userActivities.length,
+                    itemBuilder: (context, index) {
+                      final activity = _userActivities[index];
+                      final id = activity['id'];
+                      final isKept =
+                          id is int ? (_activityKeptById[id] ?? true) : true;
+                      final teamName =
+                          (activity['team_name'] ?? 'Neznámý tým').toString();
+                      final km = (activity['km'] as num?)?.toDouble() ?? 0.0;
+                      final startTime = activity['start_time'] ??
+                          activity['created_at'] ??
+                          '';
+                      final formattedDate =
+                          _formatActivityDate(startTime.toString());
 
-                return Card(
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundImage: _profileImage(),
-                      child: _profileImage() == null ? const Icon(Icons.person) : null,
-                    ),
-                    title: Text(teamName),
-                    subtitle: Text(formattedDate),
-                    trailing: Text(
-                      '${km.toStringAsFixed(1)} km',
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.orange),
-                    ),
+                      return Card(
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        color: _isEditingActivities && !isKept
+                            ? Colors.grey.shade200
+                            : null,
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundImage: isKept ? _profileImage() : null,
+                            backgroundColor:
+                                isKept ? null : Colors.grey.shade400,
+                            child: _profileImage() == null
+                                ? const Icon(Icons.person)
+                                : null,
+                          ),
+                          title: Text(
+                            teamName,
+                            style: TextStyle(
+                              color: _isEditingActivities && !isKept
+                                  ? Colors.grey.shade700
+                                  : null,
+                            ),
+                          ),
+                          subtitle: Text(
+                            formattedDate,
+                            style: TextStyle(
+                              color: _isEditingActivities && !isKept
+                                  ? Colors.grey
+                                  : null,
+                            ),
+                          ),
+                          trailing: _isEditingActivities
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '${km.toStringAsFixed(1)} km',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: !isKept
+                                            ? Colors.grey
+                                            : Colors.orange,
+                                      ),
+                                    ),
+                                    Checkbox(
+                                      value: isKept,
+                                      onChanged: id is int
+                                          ? (value) => setState(() =>
+                                              _activityKeptById[id] =
+                                                  value ?? false)
+                                          : null,
+                                    ),
+                                  ],
+                                )
+                              : Text(
+                                  '${km.toStringAsFixed(1)} km',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.orange),
+                                ),
+                          onTap: _isEditingActivities && id is int
+                              ? () => setState(
+                                  () => _activityKeptById[id] = !isKept)
+                              : null,
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
+              ]),
             ),
-        ]),
-      ),
     );
   }
 
+  Future<void> _startEditingActivities() async {
+    setState(() => _isLoadingActivityEdit = true);
+
+    try {
+      final profile = await SupabaseService.loadCurrentProfile();
+      final runnerName = (profile['runner_name'] ?? '').toString().trim();
+      final userId = (profile['user_id'] ?? '').toString();
+      final allActivities = await SupabaseService.loadActivitiesSafe(
+        runnerName: runnerName,
+        userId: userId,
+        ascending: false,
+        includeDeleted: true,
+      );
+
+      if (!mounted) return;
+      if (allActivities.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Zatím nemáte žádné aktivity.')),
+        );
+        setState(() => _isLoadingActivityEdit = false);
+        return;
+      }
+
+      final keptById = <int, bool>{
+        for (final activity in allActivities)
+          if (activity['id'] is int)
+            activity['id'] as int: activity['deleted'] != true,
+      };
+
+      setState(() {
+        _userActivities = allActivities;
+        _activityKeptById = keptById;
+        _isEditingActivities = true;
+        _isLoadingActivityEdit = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoadingActivityEdit = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Aktivity se nepodařilo načíst: $e')),
+      );
+    }
+  }
+
+  Future<void> _cancelEditingActivities() async {
+    setState(() {
+      _isEditingActivities = false;
+      _activityKeptById = {};
+    });
+    await _loadData();
+  }
+
+  Future<void> _saveActivityChanges() async {
+    setState(() => _isSavingActivities = true);
+    try {
+      final profile = await SupabaseService.loadCurrentProfile();
+      final runnerName = (profile['runner_name'] ?? '').toString().trim();
+      final userId = (profile['user_id'] ?? '').toString();
+      final toDelete = <int>[];
+      final toRestore = <int>[];
+
+      for (final activity in _userActivities) {
+        final id = activity['id'];
+        if (id is! int) continue;
+        final wasDeleted = activity['deleted'] == true;
+        final staysKept = _activityKeptById[id] ?? true;
+        if (wasDeleted && staysKept) {
+          toRestore.add(id);
+        } else if (!wasDeleted && !staysKept) {
+          toDelete.add(id);
+        }
+      }
+
+      if (toDelete.isNotEmpty) {
+        await SupabaseService.deleteActivitiesByIds(toDelete);
+      }
+      if (toRestore.isNotEmpty) {
+        await SupabaseService.restoreActivitiesByIds(toRestore);
+      }
+
+      final refreshed = await SupabaseService.loadActivitiesSafe(
+        runnerName: runnerName,
+        userId: userId,
+        ascending: false,
+      );
+      if (!mounted) return;
+      setState(() {
+        _userActivities = refreshed;
+        _activityKeptById = {};
+        _isEditingActivities = false;
+        _isSavingActivities = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Aktivity byly aktualizovány.')));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSavingActivities = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Uložení se nezdařilo: $e')));
+    }
+  }
+
   String _formatActivityDate(String rawValue) {
-    final parsed = DateTime.tryParse(rawValue);
+    final parsed = DateTime.tryParse(rawValue)?.toLocal();
     if (parsed == null) return 'Neznámé datum';
     return '${parsed.day.toString().padLeft(2, '0')}.${parsed.month.toString().padLeft(2, '0')}.${parsed.year} ${parsed.hour.toString().padLeft(2, '0')}:${parsed.minute.toString().padLeft(2, '0')}';
   }

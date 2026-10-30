@@ -121,14 +121,33 @@ class MainActivity : FlutterFragmentActivity() {
                             ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
                             ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL,
                         )
+                        val runningWords = setOf("running", "run", "jog", "jogging", "běh", "běžet")
+
+                        fun mentionsRunning(text: String?): Boolean {
+                            if (text.isNullOrBlank()) return false
+                            val words = text.lowercase().split(Regex("[^\\p{L}]+"))
+                            return words.any { it in runningWords }
+                        }
+
+                        response.records.forEach { record ->
+                            Log.d(
+                                "HealthConnect",
+                                "Session exerciseType=${record.exerciseType} title=${record.title} notes=${record.notes} start=${record.startTime} end=${record.endTime}",
+                            )
+                        }
 
                         val runningSessions = response.records
-                            .filter { record -> runningTypes.contains(record.exerciseType) }
+                            .filter { record ->
+                                runningTypes.contains(record.exerciseType) ||
+                                    mentionsRunning(record.title) ||
+                                    mentionsRunning(record.notes)
+                            }
                             .map { record ->
                                 mapOf(
                                     "startMillis" to record.startTime.toEpochMilli(),
                                     "endMillis" to record.endTime.toEpochMilli(),
                                     "exerciseType" to record.exerciseType,
+                                    "originPackage" to record.metadata.dataOrigin.packageName,
                                 )
                             }
 
@@ -141,6 +160,66 @@ class MainActivity : FlutterFragmentActivity() {
                         )
                     } catch (e: Exception) {
                         Log.e("HealthConnect", "Failed to load running sessions", e)
+                        result.error("read_failed", e.message, null)
+                    }
+                }
+                "getDistanceForSession" -> {
+                    val startMillis = call.argument<Long>("startMillis")
+                    val endMillis = call.argument<Long>("endMillis")
+                    val originPackage = call.argument<String>("originPackage")
+                    Log.d(
+                        "HealthConnect",
+                        "getDistanceForSession startMillis=$startMillis endMillis=$endMillis originPackage=$originPackage",
+                    )
+                    if (startMillis == null || endMillis == null) {
+                        result.error("bad_args", "Missing startMillis/endMillis", null)
+                        return@setMethodCallHandler
+                    }
+
+                    try {
+                        val client = HealthConnectClient.getOrCreate(applicationContext)
+                        val response = runBlocking {
+                            client.readRecords(
+                                ReadRecordsRequest(
+                                    recordType = DistanceRecord::class,
+                                    timeRangeFilter = TimeRangeFilter.between(
+                                        Instant.ofEpochMilli(startMillis),
+                                        Instant.ofEpochMilli(endMillis),
+                                    ),
+                                ),
+                            )
+                        }
+
+                        response.records.forEach { record ->
+                            Log.d(
+                                "HealthConnect",
+                                "Distance record origin=${record.metadata.dataOrigin.packageName} meters=${record.distance.inMeters} start=${record.startTime} end=${record.endTime}",
+                            )
+                        }
+
+                        // Pokud známe aplikaci, která záznam cvičení vytvořila, počítáme jen její
+                        // vzdálenost - jinak by se při více zdrojích (telefon + hodinky + jiná appka)
+                        // vzdálenost sčítala vícekrát za stejný běh.
+                        val filtered = if (originPackage.isNullOrBlank()) {
+                            response.records
+                        } else {
+                            response.records.filter { it.metadata.dataOrigin.packageName == originPackage }
+                        }
+                        val totalMeters = filtered.sumOf { it.distance.inMeters }
+
+                        Log.d(
+                            "HealthConnect",
+                            "getDistanceForSession totalRecords=${response.records.size} usedRecords=${filtered.size} totalMeters=$totalMeters",
+                        )
+                        result.success(
+                            mapOf(
+                                "meters" to totalMeters,
+                                "totalRecordCount" to response.records.size,
+                                "usedRecordCount" to filtered.size,
+                            ),
+                        )
+                    } catch (e: Exception) {
+                        Log.e("HealthConnect", "Failed to load distance for session", e)
                         result.error("read_failed", e.message, null)
                     }
                 }
