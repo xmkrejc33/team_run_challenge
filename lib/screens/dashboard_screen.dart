@@ -197,6 +197,14 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
 
   Future<void> _syncGoogleHealthConnect() async {
     if (!mounted || !HealthHelper.isSupported) return;
+
+    // iOS: před prvním systémovým dialogem vysvětlit, proč přístup potřebujeme.
+    if (await HealthHelper.shouldRequestAuthorization()) {
+      if (!mounted) return;
+      final proceed = await _showHealthRationaleDialog();
+      if (!proceed || !mounted) return;
+    }
+
     setState(() => _isSyncingHealth = true);
 
     try {
@@ -212,15 +220,23 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
       final minLookback = DateTime.now().subtract(const Duration(days: 60));
       final effectiveStartTime = _lastSyncAt!.isBefore(minLookback) ? _lastSyncAt! : minLookback;
 
+      var noRunningSessions = false;
       final insertedCount = await SupabaseService.restoreActivities(
         runnerName: runnerName,
         teamName: teamName,
         startTime: effectiveStartTime,
         onStatusUpdate: (status) => debugPrint('Health sync: $status'),
+        onNoRunningSessions: () => noRunningSessions = true,
       );
 
       if (!mounted) return;
       await _markSyncCompleted(DateTime.now());
+      if (!mounted) return;
+
+      if (noRunningSessions && HealthHelper.isAppleHealth) {
+        await _showMissingHealthDataHint();
+        return;
+      }
       _showSnackBar(
         insertedCount > 0
         ? 'Úspěšně synchronizováno. Uloženo $insertedCount aktivit z ${HealthHelper.providerName}.'
@@ -242,6 +258,75 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
       setState(() => _lastSyncAt = completedAt);
     }
     await _saveLastSyncTime(completedAt);
+  }
+
+  Future<bool> _showHealthRationaleDialog() async {
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Přístup k Apple Health'),
+        content: const Text(
+          'Aby se vaše běhy automaticky započítávaly do týmové výzvy, '
+          'potřebuje aplikace číst z Apple Health tréninky a vzdálenost.\n\n'
+          'V následujícím dialogu prosím zapněte Tréninky a Vzdálenost chůze a běhu. '
+          'Aplikace do Zdraví nic nezapisuje.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Teď ne'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Pokračovat'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  static const String _healthHintShownPrefsKey = 'apple_health_permission_hint_shown';
+
+  /// Plný návod se zobrazí jednou; při dalších prázdných synchronizacích už jen
+  /// nenápadná lišta s odkazem na návod.
+  Future<void> _showMissingHealthDataHint() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    if (prefs.getBool(_healthHintShownPrefsKey) != true) {
+      await prefs.setBool(_healthHintShownPrefsKey, true);
+      if (!mounted) return;
+      await _showHealthPermissionHelpDialog();
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('V Apple Health nebyly nalezeny žádné běhy.'),
+        backgroundColor: Colors.blue,
+        action: SnackBarAction(
+          label: 'Jak povolit',
+          textColor: Colors.white,
+          onPressed: _showHealthPermissionHelpDialog,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showHealthPermissionHelpDialog() {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Žádné běhy v Apple Health'),
+        content: const Text(HealthHelper.appleHealthPermissionHelp),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Rozumím'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showSnackBar(String message, Color color) {

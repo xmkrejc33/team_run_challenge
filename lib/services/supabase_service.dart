@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/helpers.dart';
 import '../utils/health_helper.dart';
-import '../utils/platform.dart';
 
 const String kSupabaseUrl = 'https://xfnfzgragzlwhefniawp.supabase.co';
 const String kSupabasePublishableKey =
@@ -316,6 +315,7 @@ class SupabaseService {
     required String teamName,
     required Function(String) onStatusUpdate,
     required DateTime startTime,
+    VoidCallback? onNoRunningSessions,
   }) async {
     if (!HealthHelper.isSupported) {
       onStatusUpdate('Synchronizace s ${HealthHelper.providerName} není na této platformě podporována.');
@@ -333,13 +333,14 @@ class SupabaseService {
 
       onStatusUpdate('Ověřuji přístup k ${HealthHelper.providerName}...');
       if (!await HealthHelper.requestDistanceAccess()) {
-        throw Exception('Health Connect nepovolil čtení vzdálenosti nebo historických dat.');
+        throw Exception('${HealthHelper.providerName} nepovolil čtení vzdálenosti nebo historických dat.');
       }
 
-      onStatusUpdate('Hledám běžecké aktivity (ExerciseSession Running)...');
+      onStatusUpdate('Hledám běžecké aktivity...');
       final runningSessions = await _loadRunningSessionRanges(startTime, now);
       debugPrint('Activity restore: found ${runningSessions.length} running sessions');
       if (runningSessions.isEmpty) {
+        onNoRunningSessions?.call();
         onStatusUpdate('V ${HealthHelper.providerName} nebyla nalezena žádná běžecká aktivita (typ Running).');
         return 0;
       }
@@ -435,7 +436,7 @@ class SupabaseService {
   }
 
   static Future<List<RunningSession>> _loadRunningSessionRanges(DateTime startTime, DateTime endTime) async {
-    if (!isAndroid) return const <RunningSession>[];
+    if (!HealthHelper.isSupported) return const <RunningSession>[];
     return HealthHelper.loadRunningSessionsFromNative(startTime, endTime);
   }
 

@@ -1,14 +1,12 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const jsonHeaders = { 'Content-Type': 'application/json' };
-const allowedActivityTypes = new Set(['running', 'trail_running']);
 
 type ImportRequest = {
   token?: unknown;
   distanceMeters?: unknown;
   startTime?: unknown;
   endTime?: unknown;
-  activityType?: unknown;
   externalId?: unknown;
 };
 
@@ -42,7 +40,6 @@ Deno.serve(async (request) => {
 
   const token = textValue(payload.token);
   const externalId = textValue(payload.externalId);
-  const activityType = textValue(payload.activityType).toLowerCase();
   const distanceMeters = Number(payload.distanceMeters);
   const startTime = new Date(textValue(payload.startTime));
   const endTime = new Date(textValue(payload.endTime));
@@ -52,7 +49,6 @@ Deno.serve(async (request) => {
     tokenLength: token.length,
     externalId,
     externalIdLength: externalId.length,
-    activityType,
     distanceType: typeof payload.distanceMeters,
     distanceIsFinite: Number.isFinite(distanceMeters),
     distanceMeters,
@@ -61,9 +57,8 @@ Deno.serve(async (request) => {
   });
 
   const validationErrors: string[] = [];
-  if (token.length < 32) validationErrors.push('token');
+  if (token.length < 43) validationErrors.push('token');
   if (externalId.length < 8 || externalId.length > 200) validationErrors.push('externalId');
-  if (!allowedActivityTypes.has(activityType)) validationErrors.push('activityType');
   if (!Number.isFinite(distanceMeters) || distanceMeters <= 10 || distanceMeters > 500000) validationErrors.push('distanceMeters');
   if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime()) || startTime >= endTime) validationErrors.push('startTime/endTime');
   if (endTime.getTime() - startTime.getTime() > 24 * 60 * 60 * 1000) validationErrors.push('duration');
@@ -73,7 +68,6 @@ Deno.serve(async (request) => {
       invalidFields: validationErrors,
       tokenLength: token.length,
       externalIdLength: externalId.length,
-      activityType,
       distanceType: typeof payload.distanceMeters,
       distanceMeters,
       startTimeRaw: textValue(payload.startTime),

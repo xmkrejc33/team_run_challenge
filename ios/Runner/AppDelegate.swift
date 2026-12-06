@@ -1,4 +1,5 @@
 import Flutter
+import HealthKit
 import UIKit
 
 @main
@@ -12,5 +13,226 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HealthKitBridge") {
+      HealthKitBridge.register(with: registrar)
+    }
+  }
+}
+
+/// Nativní most k HealthKitu. Používá stejný MethodChannel a stejné metody
+/// jako Android implementace (Health Connect), takže Dart kód zůstává společný.
+final class HealthKitBridge: NSObject, FlutterPlugin {
+  private static let channelName = "team_run_challenge/health_connect"
+
+  private let store = HKHealthStore()
+  private let distanceType = HKQuantityType.quantityType(forIdentifier: .distanceWalkingRunning)!
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(name: channelName, binaryMessenger: registrar.messenger())
+    let instance = HealthKitBridge()
+    registrar.addMethodCallDelegate(instance, channel: channel)
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any] ?? [:]
+
+    switch call.method {
+    case "checkHealthConnectAvailability":
+      result(HKHealthStore.isHealthDataAvailable() ? "AVAILABLE" : "NOT_AVAILABLE")
+
+    case "requestDistanceAccess":
+      requestAccess(result: result)
+
+    case "getAuthorizationRequestStatus":
+      authorizationRequestStatus(result: result)
+
+    case "getRunningSessionsInRange":
+      guard let start = Self.date(args["startMillis"]), let end = Self.date(args["endMillis"]) else {
+        result(FlutterError(code: "BAD_ARGS", message: "Chybí startMillis/endMillis", details: nil))
+        return
+      }
+      loadRunningSessions(start: start, end: end, result: result)
+
+    case "getDistanceForSession":
+      guard let start = Self.date(args["startMillis"]), let end = Self.date(args["endMillis"]) else {
+        result(FlutterError(code: "BAD_ARGS", message: "Chybí startMillis/endMillis", details: nil))
+        return
+      }
+      loadDistance(start: start, end: end, result: result)
+
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  // MARK: - Oprávnění
+
+  private func requestAccess(result: @escaping FlutterResult) {
+    guard HKHealthStore.isHealthDataAvailable() else {
+      result(false)
+      return
+    }
+    let readTypes: Set<HKObjectType> = [HKObjectType.workoutType(), distanceType]
+    store.requestAuthorization(toShare: nil, read: readTypes) { success, error in
+      if let error = error {
+        NSLog("HealthKitBridge: requestAuthorization error: \(error.localizedDescription)")
+      }
+      // HealthKit z důvodu soukromí neprozrazuje, zda uživatel čtení povolil.
+      // success == true znamená jen, že dialog proběhl; odepřené čtení se
+      // projeví prázdnými výsledky dotazů.
+      Self.reply(result, success)
+    }
+  }
+
+  /// Zjistí, zda se aplikace na oprávnění ještě neptala. Neříká, zda uživatel
+  /// čtení povolil (to iOS neprozrazuje), jen zda by se zobrazil dialog.
+  private func authorizationRequestStatus(result: @escaping FlutterResult) {
+    guard HKHealthStore.isHealthDataAvailable() else {
+      result("NOT_AVAILABLE")
+      return
+    }
+    let readTypes: Set<HKObjectType> = [HKObjectType.workoutType(), distanceType]
+    store.getRequestStatusForAuthorization(toShare: [], read: readTypes) { status, error in
+      if let error = error {
+        NSLog("HealthKitBridge: getRequestStatusForAuthorization error: \(error.localizedDescription)")
+        Self.reply(result, "UNKNOWN")
+        return
+      }
+      switch status {
+      case .shouldRequest: Self.reply(result, "SHOULD_REQUEST")
+      case .unnecessary: Self.reply(result, "UNNECESSARY")
+      default: Self.reply(result, "UNKNOWN")
+      }
+    }
+  }
+
+  // MARK: - Běžecké tréninky
+
+  private func loadRunningSessions(start: Date, end: Date, result: @escaping FlutterResult) {
+    let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+      HKQuery.predicateForWorkouts(with: .running),
+      HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate),
+    ])
+    let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+
+    let query = HKSampleQuery(
+      sampleType: HKObjectType.workoutType(),
+      predicate: predicate,
+      limit: HKObjectQueryNoLimit,
+      sortDescriptors: [sort]
+    ) { _, samples, error in
+      if let error = error {
+        Self.reply(result, FlutterError(code: "QUERY_FAILED", message: error.localizedDescription, details: nil))
+        return
+      }
+      let workouts = (samples as? [HKWorkout]) ?? []
+      let sessions: [[String: Any]] = workouts.map { workout in
+        [
+          "startMillis": Self.millis(workout.startDate),
+          "endMillis": Self.millis(workout.endDate),
+          "originPackage": workout.sourceRevision.source.bundleIdentifier,
+        ]
+      }
+      NSLog("HealthKitBridge: running workouts found=\(sessions.count)")
+      Self.reply(result, ["runningSessions": sessions])
+    }
+    store.execute(query)
+  }
+
+  // MARK: - Vzdálenost
+
+  /// Najde běžecký trénink odpovídající rozsahu (s tolerancí 2 s kvůli
+  /// zaokrouhlení na milisekundy) a vrátí jeho vzdálenost. Vzdálenost je vázaná
+  /// na konkrétní trénink, takže se nesčítá telefon + hodinky dvakrát.
+  private func loadDistance(start: Date, end: Date, result: @escaping FlutterResult) {
+    let tolerance: TimeInterval = 2
+    let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+      HKQuery.predicateForWorkouts(with: .running),
+      HKQuery.predicateForSamples(
+        withStart: start.addingTimeInterval(-tolerance),
+        end: end.addingTimeInterval(tolerance),
+        options: [.strictStartDate, .strictEndDate]
+      ),
+    ])
+
+    let query = HKSampleQuery(
+      sampleType: HKObjectType.workoutType(),
+      predicate: predicate,
+      limit: HKObjectQueryNoLimit,
+      sortDescriptors: nil
+    ) { [weak self] _, samples, error in
+      guard let self = self else { return }
+      if let error = error {
+        NSLog("HealthKitBridge: distance workout query failed: \(error.localizedDescription)")
+        Self.reply(result, Self.distancePayload(meters: 0, used: 0, total: 0))
+        return
+      }
+      let workouts = (samples as? [HKWorkout]) ?? []
+      guard let workout = workouts.min(by: {
+        abs($0.startDate.timeIntervalSince(start)) < abs($1.startDate.timeIntervalSince(start))
+      }) else {
+        Self.reply(result, Self.distancePayload(meters: 0, used: 0, total: 0))
+        return
+      }
+
+      if let meters = self.workoutDistanceMeters(workout) {
+        Self.reply(result, Self.distancePayload(meters: meters, used: 1, total: workouts.count))
+        return
+      }
+
+      // Trénink nemá vlastní souhrnnou vzdálenost: sečteme vzorky vzdálenosti
+      // v jeho čase, ale jen ze zdroje, který trénink zapsal.
+      self.sumDistanceFromSource(workout: workout) { meters in
+        Self.reply(result, Self.distancePayload(meters: meters, used: 1, total: workouts.count))
+      }
+    }
+    store.execute(query)
+  }
+
+  private func workoutDistanceMeters(_ workout: HKWorkout) -> Double? {
+    if #available(iOS 16.0, *) {
+      if let sum = workout.statistics(for: distanceType)?.sumQuantity() {
+        return sum.doubleValue(for: .meter())
+      }
+    }
+    return workout.totalDistance?.doubleValue(for: .meter())
+  }
+
+  private func sumDistanceFromSource(workout: HKWorkout, completion: @escaping (Double) -> Void) {
+    let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+      HKQuery.predicateForSamples(withStart: workout.startDate, end: workout.endDate, options: []),
+      HKQuery.predicateForObjects(from: [workout.sourceRevision.source]),
+    ])
+    let query = HKStatisticsQuery(
+      quantityType: distanceType,
+      quantitySamplePredicate: predicate,
+      options: .cumulativeSum
+    ) { _, stats, error in
+      if let error = error {
+        NSLog("HealthKitBridge: distance statistics failed: \(error.localizedDescription)")
+      }
+      completion(stats?.sumQuantity()?.doubleValue(for: .meter()) ?? 0)
+    }
+    store.execute(query)
+  }
+
+  // MARK: - Pomocné funkce
+
+  private static func distancePayload(meters: Double, used: Int, total: Int) -> [String: Any] {
+    ["meters": meters, "usedRecordCount": used, "totalRecordCount": total]
+  }
+
+  private static func date(_ value: Any?) -> Date? {
+    guard let number = value as? NSNumber else { return nil }
+    return Date(timeIntervalSince1970: number.doubleValue / 1000.0)
+  }
+
+  private static func millis(_ date: Date) -> Int64 {
+    Int64((date.timeIntervalSince1970 * 1000.0).rounded())
+  }
+
+  /// FlutterResult se musí volat na hlavním vlákně; HealthKit volá completion na pozadí.
+  private static func reply(_ result: @escaping FlutterResult, _ value: Any?) {
+    DispatchQueue.main.async { result(value) }
   }
 }

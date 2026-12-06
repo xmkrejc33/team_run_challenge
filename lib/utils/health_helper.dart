@@ -15,12 +15,38 @@ class RunningSession {
 class HealthHelper {
   static const MethodChannel _healthChannel = MethodChannel('team_run_challenge/health_connect');
 
-  static bool get isSupported => !kIsWeb && isAndroid;
+  static bool get isSupported => !kIsWeb && (isAndroid || isIOS);
 
-  static String get providerName => 'Health Connect';
+  static String get providerName => isIOS ? 'Apple Health' : 'Health Connect';
+
+  static bool get isAppleHealth => !kIsWeb && isIOS;
+
+  /// Návod, jak povolit přístup, když aplikace v Apple Health nic nenajde.
+  /// iOS neprozrazuje, zda uživatel čtení odmítl, proto text pokrývá obě možnosti.
+  static const String appleHealthPermissionHelp =
+      'V Apple Health jsme nenašli žádný běžecký trénink za posledních 60 dní.\n\n'
+      'Pokud jste při dotazu na přístup ke Zdraví nepovolili čtení, povolte ho takto:\n'
+      '1. Otevřete aplikaci Zdraví.\n'
+      '2. Klepněte na svůj profil vpravo nahoře.\n'
+      '3. Vyberte Aplikace → Team Run Challenge.\n'
+      '4. Zapněte Tréninky a Vzdálenost chůze a běhu.\n\n'
+      'Poté aplikaci znovu otevřete.';
+
+  /// Pouze iOS: true, pokud se aplikace na oprávnění ke Zdraví ještě neptala.
+  static Future<bool> shouldRequestAuthorization() async {
+    if (!isAppleHealth) return false;
+    try {
+      final status = await _healthChannel.invokeMethod<String>('getAuthorizationRequestStatus');
+      debugPrint('HealthHelper: authorization request status=$status');
+      return status == 'SHOULD_REQUEST';
+    } catch (e) {
+      debugPrint('HealthHelper: authorization request status failed: $e');
+      return false;
+    }
+  }
 
   static Future<List<RunningSession>> loadRunningSessionsFromNative(DateTime start, DateTime end) async {
-    if (!isAndroid) return const <RunningSession>[];
+    if (!isSupported) return const <RunningSession>[];
     debugPrint('HealthHelper: loadRunningSessionsFromNative start=${start.toIso8601String()} end=${end.toIso8601String()}');
     final response = await _healthChannel.invokeMethod<Map<dynamic, dynamic>>(
       'getRunningSessionsInRange',
@@ -54,7 +80,7 @@ class HealthHelper {
     required DateTime end,
     String? originPackage,
   }) async {
-    if (!isAndroid) return 0.0;
+    if (!isSupported) return 0.0;
     try {
       final response = await _healthChannel.invokeMethod<Map<dynamic, dynamic>>(
         'getDistanceForSession',
