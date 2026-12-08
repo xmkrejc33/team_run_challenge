@@ -12,6 +12,26 @@ const String kSupabasePublishableKey =
 class SupabaseService {
   static final client = Supabase.instance.client;
 
+  /// Smaže účet přihlášeného uživatele včetně jeho aktivit a profilu
+  /// (edge funkce delete-account) a odhlásí ho.
+  static Future<void> deleteCurrentAccount() async {
+    Object? body;
+    try {
+      body = (await client.functions.invoke('delete-account')).data;
+    } on FunctionException catch (e) {
+      body = e.details;
+    }
+    final data = body is Map ? Map<String, dynamic>.from(body) : <String, dynamic>{};
+    if (data['ok'] != true) {
+      throw Exception(data['error']?.toString() ?? 'Účet se nepodařilo smazat.');
+    }
+    try {
+      await client.auth.signOut(scope: SignOutScope.local);
+    } catch (e) {
+      debugPrint('Local sign-out after account deletion failed: $e');
+    }
+  }
+
   static Future<Map<String, dynamic>> loadCurrentProfile() async {
     final user = client.auth.currentUser;
     if (user == null) throw Exception('No authenticated user');

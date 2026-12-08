@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/supabase_service.dart';
 import 'app_menu.dart';
+import 'auth_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -28,6 +29,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _isEditingActivities = false;
   bool _isLoadingActivityEdit = false;
   bool _isSavingActivities = false;
+  bool _isDeletingAccount = false;
 
   @override
   void initState() {
@@ -320,9 +322,67 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       );
                     },
                   ),
+                const SizedBox(height: 32),
+                const Divider(),
+                TextButton.icon(
+                  onPressed: _isDeletingAccount ? null : _confirmDeleteAccount,
+                  icon: _isDeletingAccount
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.delete_forever),
+                  label: const Text('Smazat účet'),
+                  style: TextButton.styleFrom(foregroundColor: Colors.red),
+                ),
               ]),
             ),
     );
+  }
+
+  Future<void> _confirmDeleteAccount() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Smazat účet?'),
+        content: const Text(
+          'Účet, profil a všechny vaše aktivity budou nevratně smazány. '
+          'Týmy a výzvy, které jste založili, zůstanou ostatním členům zachované.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Zrušit'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Smazat účet'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isDeletingAccount = true);
+    try {
+      await SupabaseService.deleteCurrentAccount();
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const AuthScreen()),
+        (route) => false,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Účet byl smazán.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isDeletingAccount = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Účet se nepodařilo smazat: $e')),
+      );
+    }
   }
 
   Future<void> _startEditingActivities() async {
