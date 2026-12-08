@@ -4,7 +4,6 @@ import 'dashboard_screen.dart';
 import 'auth_screen.dart';
 import 'challenges_screen.dart';
 import 'profile_screen.dart';
-import 'settings_screen.dart';
 import 'teams_screen.dart';
 
 Widget buildBackToDashboardButton(BuildContext context) {
@@ -33,9 +32,6 @@ Widget buildAppMenu(BuildContext context) {
         case 'teams':
           Navigator.push(context, MaterialPageRoute(builder: (_) => const TeamsScreen()));
           break;
-        case 'settings':
-          Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
-          break;
         case 'profile':
           Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()));
           break;
@@ -55,7 +51,6 @@ Widget buildAppMenu(BuildContext context) {
       PopupMenuItem(value: 'teams', child: Text('Týmy')),
       PopupMenuItem(value: 'challenges', child: Text('Výzvy')),
       PopupMenuItem(value: 'profile', child: Text('Profil')),
-      PopupMenuItem(value: 'settings', child: Text('Nastavení')),
       PopupMenuItem(value: 'logout', child: Text('Odhlásit se')),
     ],
   );
