@@ -1,4 +1,4 @@
-# Hlídá, jestli má Scaleway volný Mac mini (Apple silicon, zóna fr-par-3).
+# Hlídá, jestli má Scaleway volný Mac mini (Apple silicon) v kterékoli zóně.
 # Když je nějaký model skladem, běh schválně selže a GitHub pošle e-mail.
 # Po objednání Macu workflow vypněte: Actions → Scaleway Mac stock → Disable workflow.
 name: Scaleway Mac stock
@@ -20,26 +20,43 @@ jobs:
           SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
           # Prázdné = hlídat všechny modely. Jinak část názvu, např. "M4".
           MODEL_FILTER: ""
+          # Zóny Scaleway; ty, kde Apple silicon není, se přeskočí.
+          ZONES: "fr-par-1 fr-par-2 fr-par-3 nl-ams-1 nl-ams-2 nl-ams-3 pl-waw-1 pl-waw-2 pl-waw-3"
         run: |
           if [ -z "$SCW_SECRET_KEY" ]; then
             echo "::warning::Chybí secret SCW_SECRET_KEY, kontrola se přeskočila."
             exit 0
           fi
 
-          if ! resp=$(curl -fsS -H "X-Auth-Token: $SCW_SECRET_KEY" \
-            https://api.scaleway.com/apple-silicon/v1alpha1/zones/fr-par-3/server-types); then
-            echo "::error::Scaleway API neodpovědělo (neplatný klíč nebo výpadek). Toto NENÍ volný Mac."
+          available=""
+          answered=0
+          echo "Zóna | Model | Sklad"
+          for zone in $ZONES; do
+            code=$(curl -sS -o resp.json -w "%{http_code}" -H "X-Auth-Token: $SCW_SECRET_KEY" \
+              "https://api.scaleway.com/apple-silicon/v1alpha1/zones/$zone/server-types") || code=000
+            if [ "$code" = "401" ] || [ "$code" = "403" ]; then
+              echo "::error::Scaleway odmítlo API klíč (HTTP $code). Toto NENÍ volný Mac."
+              exit 1
+            fi
+            if [ "$code" != "200" ]; then
+              echo "$zone | (Apple silicon tu není, HTTP $code)"
+              continue
+            fi
+            answered=$((answered + 1))
+            jq -r --arg z "$zone" '.server_types[] | "\($z) | \(.name) | \(.stock)"' resp.json
+            found=$(jq -r --arg z "$zone" --arg f "$MODEL_FILTER" '[.server_types[]
+              | select(.stock == "low_stock" or .stock == "high_stock")
+              | select($f == "" or (.name | ascii_downcase | contains($f | ascii_downcase)))
+              | "\(.name) v \($z) (\(.stock))"] | join(", ")' resp.json)
+            if [ -n "$found" ]; then
+              available="${available:+$available, }$found"
+            fi
+          done
+
+          if [ "$answered" -eq 0 ]; then
+            echo "::error::Žádná zóna neodpověděla (výpadek API?). Toto NENÍ volný Mac."
             exit 1
           fi
-
-          echo "Model | Sklad"
-          echo "$resp" | jq -r '.server_types[] | "\(.name) | \(.stock)"'
-
-          available=$(echo "$resp" | jq -r --arg f "$MODEL_FILTER" '[.server_types[]
-            | select(.stock == "low_stock" or .stock == "high_stock")
-            | select($f == "" or (.name | ascii_downcase | contains($f | ascii_downcase)))
-            | "\(.name) (\(.stock))"] | join(", ")')
-
           if [ -n "$available" ]; then
             echo "::error::Mac mini skladem: $available"
             exit 1
