@@ -1,0 +1,47 @@
+# Hlídá, jestli má Scaleway volný Mac mini (Apple silicon, zóna fr-par-3).
+# Když je nějaký model skladem, běh schválně selže a GitHub pošle e-mail.
+# Po objednání Macu workflow vypněte: Actions → Scaleway Mac stock → Disable workflow.
+name: Scaleway Mac stock
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check stock
+        env:
+          SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+          # Prázdné = hlídat všechny modely. Jinak část názvu, např. "M4".
+          MODEL_FILTER: ""
+        run: |
+          if [ -z "$SCW_SECRET_KEY" ]; then
+            echo "::warning::Chybí secret SCW_SECRET_KEY, kontrola se přeskočila."
+            exit 0
+          fi
+
+          if ! resp=$(curl -fsS -H "X-Auth-Token: $SCW_SECRET_KEY" \
+            https://api.scaleway.com/apple-silicon/v1alpha1/zones/fr-par-3/server-types); then
+            echo "::error::Scaleway API neodpovědělo (neplatný klíč nebo výpadek). Toto NENÍ volný Mac."
+            exit 1
+          fi
+
+          echo "Model | Sklad"
+          echo "$resp" | jq -r '.server_types[] | "\(.name) | \(.stock)"'
+
+          available=$(echo "$resp" | jq -r --arg f "$MODEL_FILTER" '[.server_types[]
+            | select(.stock == "low_stock" or .stock == "high_stock")
+            | select($f == "" or (.name | ascii_downcase | contains($f | ascii_downcase)))
+            | "\(.name) (\(.stock))"] | join(", ")')
+
+          if [ -n "$available" ]; then
+            echo "::error::Mac mini skladem: $available"
+            exit 1
+          fi
+          echo "Žádný Mac skladem."
