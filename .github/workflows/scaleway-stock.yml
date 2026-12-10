@@ -5,7 +5,8 @@ name: Scaleway Mac stock
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    # Mimo celé a půl hodiny, kdy GitHub plánované běhy nejčastěji vynechává.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -46,6 +47,7 @@ jobs:
             jq -r --arg z "$zone" '.server_types[] | "\($z) | \(.name) | \(.stock)"' resp.json
             found=$(jq -r --arg z "$zone" --arg f "$MODEL_FILTER" '[.server_types[]
               | select(.stock == "low_stock" or .stock == "high_stock")
+              | select(.name | test("ASAHI"; "i") | not)
               | select($f == "" or (.name | ascii_downcase | contains($f | ascii_downcase)))
               | "\(.name) v \($z) (\(.stock))"] | join(", ")' resp.json)
             if [ -n "$found" ]; then
