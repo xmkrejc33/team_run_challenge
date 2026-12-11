@@ -30,6 +30,11 @@
 	<true/>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Aplikace načítá běžecké aktivity a vzdálenost z Apple Health pro týmovou výzvu.</string>
+	<!-- Povinné pro každou aplikaci s HealthKitem (chyba 90683), i když nic nezapisuje. -->
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Aplikace do Apple Health nic nezapisuje, běžecké tréninky a vzdálenost z něj pouze čte.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Vybranou fotku aplikace použije jako vaši profilovou fotku, kterou uvidí ostatní uživatelé aplikace.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
