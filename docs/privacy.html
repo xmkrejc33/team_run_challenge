@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Run Challenge – zásady ochrany soukromí</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; line-height: 1.55; color: #1d1d1f; }
+  h1 { font-size: 1.6em; margin-bottom: 0.2em; }
+  h2 { font-size: 1.15em; margin-top: 1.8em; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.95em; }
+  th, td { border: 1px solid #d2d2d7; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #f5f5f7; }
+  .muted { color: #6e6e73; }
+</style>
+</head>
+<body>
+<h1>Zásady ochrany soukromí</h1>
+<p class="muted">Aplikace Team Run Challenge · platné od 11. 12. 2026</p>
+
+<p>Team Run Challenge je aplikace pro týmové běžecké výzvy. Z aplikace Zdraví (iOS) nebo Health Connect (Android) čte jen vaše běžecké tréninky a jejich vzdálenost. Na server odesílá u každého běhu pouze čas začátku a konce a vzdálenost, a to jen s vaším souhlasem.</p>
+
+<h2>Kdo data zpracovává</h2>
+<p>Správcem údajů je Martin Krejčiřík, kontakt: <a href="mailto:martinkrejcirik@seznam.cz">martinkrejcirik@seznam.cz</a>.</p>
+
+<h2>Co aplikace čte ze Zdraví a Health Connect</h2>
+<ul>
+  <li>Běžecké tréninky (typ Běh): čas začátku a konce.</li>
+  <li>Uběhnutou vzdálenost během těchto tréninků.</li>
+</ul>
+<p>Aplikace do Zdraví ani Health Connect nic nezapisuje. Nečte tep, HRV, spánek ani jiné zdravotní údaje.</p>
+
+<h2>Co se ukládá na server</h2>
+<table>
+  <tr><th>Údaj</th><th>Proč</th><th>Kdo ho vidí</th></tr>
+  <tr><td>E-mail a heslo (heslo jen v zašifrované podobě)</td><td>přihlášení k účtu</td><td>nikdo z ostatních uživatelů</td></tr>
+  <tr><td>Jméno běžce, tým, profilová fotka (pokud ji nahrajete)</td><td>zobrazení v týmu a ve výzvách</td><td>ostatní přihlášení uživatelé aplikace</td></tr>
+  <tr><td>Běhy: datum a čas začátku a konce, vzdálenost v km</td><td>týmové součty a žebříčky</td><td>ostatní přihlášení uživatelé aplikace</td></tr>
+  <tr><td>Čas poslední synchronizace</td><td>aby se běhy nenačítaly dvakrát</td><td>nikdo z ostatních uživatelů</td></tr>
+  <tr><td>Týmy a výzvy, které založíte</td><td>fungování týmových výzev</td><td>ostatní přihlášení uživatelé aplikace</td></tr>
+</table>
+<p>Běhy se na server odesílají jen poté, co v aplikaci výslovně souhlasíte se sdílením. Souhlas můžete kdykoli vypnout v Profilu přepínačem Sdílet běhy s týmem. Nové běhy se pak už neodesílají.</p>
+
+<h2>Kde jsou data uložena</h2>
+<p>Data ukládá služba <a href="https://supabase.com/privacy">Supabase</a> na serverech v Evropské unii (Frankfurt, Německo). Supabase je zpracovatel a data pro jiné účely nepoužívá.</p>
+<p>Data ze Zdraví a Health Connect se nepoužívají k reklamě ani ke sledování napříč aplikacemi. Neprodávají se a nepředávají se nikomu dalšímu. Neukládají se do iCloudu. Aplikace neobsahuje reklamy ani analytické nástroje třetích stran.</p>
+<p>V zařízení si aplikace pamatuje jen vybranou výzvu a to, zda jste udělili souhlas se sdílením.</p>
+
+<h2>Jak data smazat</h2>
+<ul>
+  <li><strong>Jednotlivé běhy:</strong> Profil → Moje aktivity → Upravit aktivity. Smazaný běh se skryje ze všech součtů a do té doby, než účet zrušíte, ho můžete obnovit.</li>
+  <li><strong>Celý účet:</strong> Profil → Smazat účet. Trvale se smažou všechny vaše běhy, profil i přihlašovací údaje. Týmy a výzvy, které jste založili, zůstanou pro ostatní členy, ale už nebudou spojené s vaším účtem.</li>
+  <li><strong>Přístup ke Zdraví:</strong> v iPhonu Nastavení → Zdraví → Přístup k datům a zařízení → Team Run Challenge. Na Androidu v aplikaci Health Connect.</li>
+</ul>
+<p>Data uchováváme, dokud účet nezrušíte. Na přístup k údajům, jejich opravu nebo výmaz se můžete obrátit i na kontakt výše. Máte také právo podat stížnost u Úřadu pro ochranu osobních údajů (<a href="https://uoou.gov.cz">uoou.gov.cz</a>).</p>
+
+<h2>Děti</h2>
+<p>Aplikace není určena dětem mladším 15 let.</p>
+
+<h2>Změny</h2>
+<p>Při změně těchto zásad aktualizujeme datum nahoře.</p>
+
+<h2 id="podpora">Podpora</h2>
+<p>Dotazy a problémy s aplikací posílejte na <a href="mailto:martinkrejcirik@seznam.cz">martinkrejcirik@seznam.cz</a>.</p>
+</body>
+</html>
