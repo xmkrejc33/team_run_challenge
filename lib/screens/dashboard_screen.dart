@@ -383,7 +383,9 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
         actions: [buildAppMenu(context)],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(16.0),
+        // Keep the content clear of the system navigation bar.
+        padding: EdgeInsets.fromLTRB(
+            16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
         child: SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
           child: Column(

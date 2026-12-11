@@ -33,6 +33,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _isSavingActivities = false;
   bool _isDeletingAccount = false;
   bool? _healthSharingConsent;
+  bool _showAllActivities = false;
+
+  static const _collapsedActivityCount = 5;
+
+  int get _visibleActivityCount =>
+      _isEditingActivities || _showAllActivities
+          ? _userActivities.length
+          : _userActivities.length.clamp(0, _collapsedActivityCount);
 
   @override
   void initState() {
@@ -142,7 +150,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
+              // Keep the last item clear of the system navigation bar.
+              padding: EdgeInsets.fromLTRB(
+                  16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
               child: Column(children: [
                 GestureDetector(
                   onTap: _pickProfileImage,
@@ -191,7 +201,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ElevatedButton.styleFrom(backgroundColor: Colors.orange),
                   child: const Text('Uložit změny'),
                 ),
-                const SizedBox(height: 20),
+                if (HealthHelper.isSupported) ...[
+                  const SizedBox(height: 16),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: SwitchListTile(
+                      secondary: const Icon(Icons.favorite_outline),
+                      title: const Text('Sdílet běhy s týmem'),
+                      subtitle: Text(
+                        'Odesílá čas a vzdálenost běhů z '
+                        '${HealthHelper.providerName} do týmových výzev.',
+                      ),
+                      value: _healthSharingConsent == true,
+                      onChanged: _setHealthSharingConsent,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
                 Row(
                   children: [
                     Expanded(
@@ -248,7 +274,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ListView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _userActivities.length,
+                    itemCount: _visibleActivityCount,
                     itemBuilder: (context, index) {
                       final activity = _userActivities[index];
                       final id = activity['id'];
@@ -330,20 +356,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       );
                     },
                   ),
-                const SizedBox(height: 32),
-                if (HealthHelper.isSupported) ...[
-                  const Divider(),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Sdílet běhy s týmem'),
-                    subtitle: Text(
-                      'Odesílá čas a vzdálenost běhů z ${HealthHelper.providerName} '
-                      'do týmových výzev.',
-                    ),
-                    value: _healthSharingConsent == true,
-                    onChanged: _setHealthSharingConsent,
+                if (!_isEditingActivities &&
+                    _userActivities.length > _collapsedActivityCount)
+                  TextButton.icon(
+                    onPressed: () => setState(
+                        () => _showAllActivities = !_showAllActivities),
+                    icon: Icon(_showAllActivities
+                        ? Icons.expand_less
+                        : Icons.expand_more),
+                    label: Text(_showAllActivities
+                        ? 'Zobrazit méně'
+                        : 'Zobrazit všechny (${_userActivities.length})'),
                   ),
-                ],
+                const SizedBox(height: 24),
                 const Divider(),
                 TextButton.icon(
                   onPressed: _isDeletingAccount ? null : _confirmDeleteAccount,
@@ -373,7 +398,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SnackBar(
           content: Text(
             'Nové běhy se už nebudou odesílat. Dříve odeslané běhy '
-            'můžete smazat v seznamu aktivit výše.',
+            'můžete smazat v seznamu aktivit níže.',
           ),
         ),
       );
