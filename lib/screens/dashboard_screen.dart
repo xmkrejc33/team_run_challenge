@@ -198,6 +198,10 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
   Future<void> _syncGoogleHealthConnect() async {
     if (!mounted || !HealthHelper.isSupported) return;
 
+    // Před prvním odesláním dat z Health na backend je nutný výslovný souhlas
+    // (App Review 5.1.3(i), Health Connect policy).
+    if (!await _ensureHealthSharingConsent() || !mounted) return;
+
     // iOS: před prvním systémovým dialogem vysvětlit, proč přístup potřebujeme.
     if (await HealthHelper.shouldRequestAuthorization()) {
       if (!mounted) return;
@@ -258,6 +262,59 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
       setState(() => _lastSyncAt = completedAt);
     }
     await _saveLastSyncTime(completedAt);
+  }
+
+  static const String _healthSharingConsentPrefsPrefix = 'health_sharing_consent_';
+  static bool _healthSharingDeclinedThisRun = false;
+
+  /// Vrátí true, pokud uživatel (tento účet) už souhlasil se sdílením běhů,
+  /// jinak se zeptá. Souhlas se ukládá lokálně pro každý účet zvlášť.
+  Future<bool> _ensureHealthSharingConsent() async {
+    final String userId;
+    try {
+      userId = await SupabaseService.requireAuthenticatedUserId();
+    } catch (e) {
+      debugPrint('Souhlas se sdílením: chybí přihlášení: $e');
+      return false;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final key = '$_healthSharingConsentPrefsPrefix$userId';
+    if (prefs.getBool(key) == true) return true;
+    // Po odmítnutí se do dalšího spuštění aplikace znovu neptáme.
+    if (_healthSharingDeclinedThisRun || !mounted) return false;
+
+    final agreed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sdílení běhů s týmem'),
+        content: SingleChildScrollView(
+          child: Text(
+            'Aby se vaše běhy započítávaly do týmové výzvy, aplikace z ${HealthHelper.providerName} '
+            'odešle na svůj server u každého běhu jen datum a čas začátku a konce a uběhnutou vzdálenost.\n\n'
+            'Tyto údaje spolu s vaším jménem běžce uvidí členové vašeho týmu a ostatní účastníci výzev.\n\n'
+            'Tep ani jiné zdravotní údaje se neodesílají. Své běhy můžete kdykoli smazat '
+            'a v Profilu smazat celý účet včetně všech dat.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Nesouhlasím'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Souhlasím'),
+          ),
+        ],
+      ),
+    );
+    if (agreed != true) {
+      _healthSharingDeclinedThisRun = true;
+      return false;
+    }
+    await prefs.setBool(key, true);
+    return true;
   }
 
   Future<bool> _showHealthRationaleDialog() async {
