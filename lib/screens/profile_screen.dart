@@ -8,6 +8,7 @@ import '../utils/health_consent.dart';
 import '../utils/health_helper.dart';
 import 'app_menu.dart';
 import 'auth_screen.dart';
+import 'debug_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -141,7 +142,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Profil'),
+        // Dlouhé podržení nadpisu otevře skrytou diagnostiku (pro testery).
+        title: GestureDetector(
+          onLongPress: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const DebugScreen()),
+          ),
+          child: const Text('Profil'),
+        ),
         backgroundColor: Colors.orange,
         foregroundColor: Colors.white,
         leading: buildBackToDashboardButton(context),

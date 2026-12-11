@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/supabase_service.dart';
 import '../utils/helpers.dart';
+import '../utils/app_log.dart';
 import '../utils/health_consent.dart';
 import '../utils/health_helper.dart';
 import 'app_menu.dart'; // Správný import pro buildAppMenu
@@ -249,7 +250,7 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
         insertedCount > 0 ? Colors.green : Colors.blue,
       );
     } catch (e) {
-      debugPrint('Chyba synchronizace zdraví: $e');
+      AppLog.error('Synchronizace zdraví: $e');
       if (mounted) {
         _showSnackBar('Chyba při komunikaci s ${HealthHelper.providerName}: $e', Colors.red);
       }

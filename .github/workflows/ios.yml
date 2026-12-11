@@ -1,0 +1,126 @@
+name: iOS
+
+# Po každém pushi: analýza, unit testy a kouřový test v simulátoru iPhonu.
+# Ručně (Actions → iOS → Run workflow): navíc nahrání buildu do TestFlightu,
+# případně jednorázové vytvoření certifikátu a profilu přes fastlane match.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'scaleway/**'
+      - '.github/workflows/deploy-web.yml'
+      - '.github/workflows/scaleway-stock.yml'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: 'Po testech nahrát build do TestFlightu'
+        type: boolean
+        default: false
+      create_certificates:
+        description: 'Jednorázově vytvořit certifikát a profil (fastlane match)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      - name: Spuštění simulátoru iPhonu
+        id: sim
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime, items in devices.items() if "iOS" in runtime
+                     for d in items if d["name"].startswith("iPhone")))')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Kouřový test v simulátoru
+        run: flutter test integration_test -d "${{ steps.sim.outputs.udid }}" 2>&1 | tee integration_test.log
+
+      - name: Log simulátoru
+        if: always() && steps.sim.outputs.udid != ''
+        run: |
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 20m --style compact \
+            --predicate 'process == "Runner"' > simulator.log || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-test-logs
+          path: |
+            integration_test.log
+            simulator.log
+          if-no-files-found: ignore
+
+  certificates:
+    if: github.event_name == 'workflow_dispatch' && inputs.create_certificates
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: command -v fastlane || brew install fastlane
+      - run: fastlane certificates
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
+
+  testflight:
+    needs: [test, certificates]
+    # Běží i tehdy, když se certifikáty v tomto běhu nevytvářely (job přeskočen).
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' && inputs.testflight &&
+      needs.test.result == 'success' && needs.certificates.result != 'failure'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      # +100 brání kolizi s ručně nahranými buildy 1, 2, 3…
+      - run: flutter build ios --release --config-only --build-number=$((GITHUB_RUN_NUMBER + 100))
+      - name: CocoaPods (jen pokud je projekt používá)
+        run: if [ -f ios/Podfile ]; then cd ios && pod install; fi
+      - run: command -v fastlane || brew install fastlane
+      - run: fastlane beta
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}

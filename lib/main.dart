@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'screens/auth_screen.dart';
 import 'screens/dashboard_screen.dart';
+import 'utils/app_log.dart';
 
 const String kSupabaseUrl = 'https://xfnfzgragzlwhefniawp.supabase.co';
 const String kSupabasePublishableKey =
   'sb_publishable_3BzkICJSF9v52DDBZwPcrg_Zyi_JgJi';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppLog.install();
 
   // Inicializace Supabase s poskytnutými URL a klíčem
   await Supabase.initialize(

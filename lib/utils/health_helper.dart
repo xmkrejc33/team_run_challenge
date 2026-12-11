@@ -126,4 +126,25 @@ class HealthHelper {
       return false;
     }
   }
+
+  /// Pro debug obrazovku: surový stav žádosti o oprávnění (jen iOS).
+  static Future<String> authorizationRequestStatus() async {
+    if (!isAppleHealth) return 'jen iOS';
+    try {
+      return await _healthChannel.invokeMethod<String>('getAuthorizationRequestStatus') ?? 'null';
+    } catch (e) {
+      return 'chyba: $e';
+    }
+  }
+
+  /// Pro debug obrazovku: řádky nativního logu z HealthKitBridge (jen iOS).
+  static Future<List<String>> nativeLog() async {
+    if (!isAppleHealth) return const <String>[];
+    try {
+      final lines = await _healthChannel.invokeMethod<List<dynamic>>('getNativeLog');
+      return (lines ?? const []).map((line) => line.toString()).toList();
+    } catch (e) {
+      return ['Nativní log nelze načíst: $e'];
+    }
+  }
 }

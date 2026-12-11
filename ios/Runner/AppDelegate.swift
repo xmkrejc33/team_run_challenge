@@ -25,6 +25,22 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
   private static let channelName = "team_run_challenge/health_connect"
 
   private let store = HKHealthStore()
+
+  // Posledních 200 řádků nativního logu pro debug obrazovku v aplikaci
+  // (na iPhonu z TestFlightu není NSLog bez Macu vidět).
+  private static let logQueue = DispatchQueue(label: "HealthKitBridge.log")
+  nonisolated(unsafe) private static var logLines: [String] = []
+
+  static func log(_ message: String) {
+    NSLog("HealthKitBridge: %@", message)
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm:ss"
+    let line = "\(formatter.string(from: Date())) \(message)"
+    Self.logQueue.async {
+      Self.logLines.append(line)
+      if Self.logLines.count > 200 { Self.logLines.removeFirst(Self.logLines.count - 200) }
+    }
+  }
   private let distanceType = HKQuantityType.quantityType(forIdentifier: .distanceWalkingRunning)!
 
   static func register(with registrar: FlutterPluginRegistrar) {
@@ -37,6 +53,12 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
     let args = call.arguments as? [String: Any] ?? [:]
 
     switch call.method {
+    case "getNativeLog":
+      Self.logQueue.async {
+        let lines = Self.logLines
+        Self.reply(result, lines)
+      }
+
     case "checkHealthConnectAvailability":
       result(HKHealthStore.isHealthDataAvailable() ? "AVAILABLE" : "NOT_AVAILABLE")
 
@@ -75,7 +97,7 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
     let readTypes: Set<HKObjectType> = [HKObjectType.workoutType(), distanceType]
     store.requestAuthorization(toShare: nil, read: readTypes) { success, error in
       if let error = error {
-        NSLog("HealthKitBridge: requestAuthorization error: \(error.localizedDescription)")
+        Self.log("requestAuthorization error: \(error.localizedDescription)")
       }
       // HealthKit z důvodu soukromí neprozrazuje, zda uživatel čtení povolil.
       // success == true znamená jen, že dialog proběhl; odepřené čtení se
@@ -94,7 +116,7 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
     let readTypes: Set<HKObjectType> = [HKObjectType.workoutType(), distanceType]
     store.getRequestStatusForAuthorization(toShare: [], read: readTypes) { status, error in
       if let error = error {
-        NSLog("HealthKitBridge: getRequestStatusForAuthorization error: \(error.localizedDescription)")
+        Self.log("getRequestStatusForAuthorization error: \(error.localizedDescription)")
         Self.reply(result, "UNKNOWN")
         return
       }
@@ -122,6 +144,7 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
       sortDescriptors: [sort]
     ) { _, samples, error in
       if let error = error {
+        Self.log("running workouts query failed: \(error.localizedDescription)")
         Self.reply(result, FlutterError(code: "QUERY_FAILED", message: error.localizedDescription, details: nil))
         return
       }
@@ -133,7 +156,7 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
           "originPackage": workout.sourceRevision.source.bundleIdentifier,
         ]
       }
-      NSLog("HealthKitBridge: running workouts found=\(sessions.count)")
+      Self.log("running workouts found=\(sessions.count)")
       Self.reply(result, ["runningSessions": sessions])
     }
     store.execute(query)
@@ -163,7 +186,7 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
     ) { [weak self] _, samples, error in
       guard let self = self else { return }
       if let error = error {
-        NSLog("HealthKitBridge: distance workout query failed: \(error.localizedDescription)")
+        Self.log("distance workout query failed: \(error.localizedDescription)")
         Self.reply(result, Self.distancePayload(meters: 0, used: 0, total: 0))
         return
       }
@@ -209,7 +232,7 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
       options: .cumulativeSum
     ) { _, stats, error in
       if let error = error {
-        NSLog("HealthKitBridge: distance statistics failed: \(error.localizedDescription)")
+        Self.log("distance statistics failed: \(error.localizedDescription)")
       }
       completion(stats?.sumQuantity()?.doubleValue(for: .meter()) ?? 0)
     }
