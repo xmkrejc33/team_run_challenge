@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/supabase_service.dart';
 import '../utils/helpers.dart';
+import '../utils/health_consent.dart';
 import '../utils/health_helper.dart';
 import 'app_menu.dart'; // Správný import pro buildAppMenu
 
@@ -264,11 +265,11 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
     await _saveLastSyncTime(completedAt);
   }
 
-  static const String _healthSharingConsentPrefsPrefix = 'health_sharing_consent_';
   static bool _healthSharingDeclinedThisRun = false;
 
-  /// Vrátí true, pokud uživatel (tento účet) už souhlasil se sdílením běhů,
-  /// jinak se zeptá. Souhlas se ukládá lokálně pro každý účet zvlášť.
+  /// Vrátí true, pokud uživatel (tento účet) souhlasí se sdílením běhů.
+  /// Kdo ještě nerozhodl, toho se zeptá; kdo souhlas vypnul v Profilu,
+  /// toho se už neptá a synchronizace se neprovede.
   Future<bool> _ensureHealthSharingConsent() async {
     final String userId;
     try {
@@ -277,43 +278,16 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
       debugPrint('Souhlas se sdílením: chybí přihlášení: $e');
       return false;
     }
-    final prefs = await SharedPreferences.getInstance();
-    final key = '$_healthSharingConsentPrefsPrefix$userId';
-    if (prefs.getBool(key) == true) return true;
-    // Po odmítnutí se do dalšího spuštění aplikace znovu neptáme.
+    final consent = await HealthConsent.get(userId);
+    if (consent != null) return consent;
+    // Po odmítnutí v dialogu se do dalšího spuštění aplikace znovu neptáme.
     if (_healthSharingDeclinedThisRun || !mounted) return false;
 
-    final agreed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Sdílení běhů s týmem'),
-        content: SingleChildScrollView(
-          child: Text(
-            'Aby se vaše běhy započítávaly do týmové výzvy, aplikace z ${HealthHelper.providerName} '
-            'odešle na svůj server u každého běhu jen datum a čas začátku a konce a uběhnutou vzdálenost.\n\n'
-            'Tyto údaje spolu s vaším jménem běžce uvidí členové vašeho týmu a ostatní účastníci výzev.\n\n'
-            'Tep ani jiné zdravotní údaje se neodesílají. Své běhy můžete kdykoli smazat '
-            'a v Profilu smazat celý účet včetně všech dat.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Nesouhlasím'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Souhlasím'),
-          ),
-        ],
-      ),
-    );
-    if (agreed != true) {
+    if (!await HealthConsent.showDialogFor(context)) {
       _healthSharingDeclinedThisRun = true;
       return false;
     }
-    await prefs.setBool(key, true);
+    await HealthConsent.set(userId, true);
     return true;
   }
 

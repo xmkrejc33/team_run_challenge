@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/supabase_service.dart';
+import '../utils/health_consent.dart';
+import '../utils/health_helper.dart';
 import 'app_menu.dart';
 import 'auth_screen.dart';
 
@@ -30,6 +32,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _isLoadingActivityEdit = false;
   bool _isSavingActivities = false;
   bool _isDeletingAccount = false;
+  bool? _healthSharingConsent;
 
   @override
   void initState() {
@@ -59,8 +62,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ascending: false,
     );
 
+    final healthSharingConsent = user != null && HealthHelper.isSupported
+        ? await HealthConsent.get(user.id)
+        : null;
+
     if (!mounted) return;
     setState(() {
+      _healthSharingConsent = healthSharingConsent;
       _availableTeams = teams;
       _userActivities = activities;
       _isLoading = false;
@@ -323,6 +331,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     },
                   ),
                 const SizedBox(height: 32),
+                if (HealthHelper.isSupported) ...[
+                  const Divider(),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Sdílet běhy s týmem'),
+                    subtitle: Text(
+                      'Odesílá čas a vzdálenost běhů z ${HealthHelper.providerName} '
+                      'do týmových výzev.',
+                    ),
+                    value: _healthSharingConsent == true,
+                    onChanged: _setHealthSharingConsent,
+                  ),
+                ],
                 const Divider(),
                 TextButton.icon(
                   onPressed: _isDeletingAccount ? null : _confirmDeleteAccount,
@@ -338,6 +359,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ]),
             ),
     );
+  }
+
+  Future<void> _setHealthSharingConsent(bool enable) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return;
+    if (enable && !await HealthConsent.showDialogFor(context)) return;
+    await HealthConsent.set(userId, enable);
+    if (!mounted) return;
+    setState(() => _healthSharingConsent = enable);
+    if (!enable) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Nové běhy se už nebudou odesílat. Dříve odeslané běhy '
+            'můžete smazat v seznamu aktivit výše.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _confirmDeleteAccount() async {
