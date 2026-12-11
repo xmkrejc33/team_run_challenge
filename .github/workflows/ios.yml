@@ -138,7 +138,8 @@ jobs:
 
       - run: flutter pub get
       # +100 brání kolizi s ručně nahranými buildy 1, 2, 3…
-      - run: flutter build ios --release --config-only --build-number=$((GITHUB_RUN_NUMBER + 100))
+      # --no-codesign: podepisuje až fastlane, vývojářský certifikát v CI není.
+      - run: flutter build ios --release --config-only --no-codesign --build-number=$((GITHUB_RUN_NUMBER + 100))
       - name: CocoaPods (jen pokud je projekt používá)
         run: if [ -f ios/Podfile ]; then cd ios && pod install; fi
       - run: command -v fastlane || brew install fastlane
