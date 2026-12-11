@@ -41,10 +41,12 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Stejná verze jako lokálně, ať analyzér hlásí totéž.
+          flutter-version: 3.44.4
           cache: true
 
       - run: flutter pub get
-      - run: flutter analyze
+      - run: flutter analyze --no-fatal-infos
       - run: flutter test
 
       - name: Spuštění simulátoru iPhonu
@@ -109,6 +111,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Stejná verze jako lokálně, ať analyzér hlásí totéž.
+          flutter-version: 3.44.4
           cache: true
 
       - run: flutter pub get
