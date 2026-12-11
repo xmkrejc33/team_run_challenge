@@ -31,9 +31,29 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
-  test:
+  # Rychlá kontrola na Linuxu (bez čekání na macOS runner). Podmínka pro TestFlight.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          # Stejná verze jako lokálně, ať analyzér hlásí totéž.
+          flutter-version: 3.44.4
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+
+  # Sestavení pro iOS a kouřový test v simulátoru iPhonu. Jen po pushi a u PR,
+  # při ručním spuštění se přeskočí, aby TestFlight nečekal na simulátor.
+  simulator:
+    if: github.event_name != 'workflow_dispatch'
+    needs: check
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -43,16 +63,14 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          # Stejná verze jako lokálně, ať analyzér hlásí totéž.
           flutter-version: 3.44.4
           cache: true
 
       - run: flutter pub get
-      - run: flutter analyze --no-fatal-infos
-      - run: flutter test
 
       - name: Spuštění simulátoru iPhonu
         id: sim
+        timeout-minutes: 10
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
@@ -64,12 +82,13 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
 
       - name: Kouřový test v simulátoru
+        timeout-minutes: 20
         run: flutter test integration_test -d "${{ steps.sim.outputs.udid }}" 2>&1 | tee integration_test.log
 
       - name: Log simulátoru
         if: always() && steps.sim.outputs.udid != ''
         run: |
-          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 20m --style compact \
+          xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 30m --style compact \
             --predicate 'process == "Runner"' > simulator.log || true
 
       - uses: actions/upload-artifact@v4
@@ -97,11 +116,11 @@ jobs:
           MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
 
   testflight:
-    needs: [test, certificates]
+    needs: [check, certificates]
     # Běží i tehdy, když se certifikáty v tomto běhu nevytvářely (job přeskočen).
     if: >-
       always() && github.event_name == 'workflow_dispatch' && inputs.testflight &&
-      needs.test.result == 'success' && needs.certificates.result != 'failure'
+      needs.check.result == 'success' && needs.certificates.result != 'failure'
     runs-on: macos-latest
     timeout-minutes: 60
     defaults:
