@@ -30,7 +30,8 @@ class HealthConsent {
           child: Text(
             'Aby se vaše běhy započítávaly do týmové výzvy, aplikace z ${HealthHelper.providerName} '
             'odešle na svůj server u každého běhu jen datum a čas začátku a konce a uběhnutou vzdálenost.\n\n'
-            'Tyto údaje spolu s vaším jménem běžce uvidí členové vašeho týmu a ostatní účastníci výzev.\n\n'
+            'Tyto údaje spolu s vaším jménem běžce a týmem uvidí ostatní přihlášení uživatelé aplikace '
+            '(členové týmů a účastníci výzev).\n\n'
             'Tep ani jiné zdravotní údaje se neodesílají. Souhlas můžete kdykoli vypnout v Profilu, '
             'své běhy smazat a v Profilu smazat i celý účet včetně všech dat.',
           ),
