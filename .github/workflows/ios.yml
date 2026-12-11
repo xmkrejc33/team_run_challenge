@@ -24,9 +24,11 @@ on:
         type: boolean
         default: false
 
+# Push a PR: novější běh zruší starší. Ruční běhy mají každý vlastní skupinu,
+# aby se certifikáty a TestFlight spuštěné krátce po sobě navzájem nerušily.
 concurrency:
-  group: ios-${{ github.ref }}
-  cancel-in-progress: true
+  group: ios-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'auto' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   test:
