@@ -418,10 +418,69 @@ class _ChallengesScreenState extends State<ChallengesScreen> {
         leading: Icon(isActive ? Icons.flag : Icons.check_circle, color: isActive ? Colors.orange : Colors.green),
         title: Text(challenge['name'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
         subtitle: Text(subtitle),
-        trailing: Text('${challenge['distance']} km', style: const TextStyle(fontWeight: FontWeight.bold)),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('${challenge['distance']} km', style: const TextStyle(fontWeight: FontWeight.bold)),
+            if (_canDelete(challenge))
+              IconButton(
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                tooltip: 'Smazat výzvu',
+                onPressed: () => _confirmDeleteChallenge(challenge),
+              ),
+          ],
+        ),
         onTap: isActive ? () => _showChallengeDetails(challenge) : null,
       ),
     );
+  }
+
+  /// Smazat jde jen vlastní neukončenou výzvu; stejné pravidlo hlídá i RLS
+  /// v databázi (challenges_delete_originator_active).
+  bool _canDelete(Map<String, dynamic> challenge) {
+    final userId = _supabase.auth.currentUser?.id;
+    return userId != null && challenge['is_active'] == true && challenge['originator_id'] == userId;
+  }
+
+  Future<void> _confirmDeleteChallenge(Map<String, dynamic> challenge) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Smazat výzvu?'),
+        content: Text(
+          'Výzva „${challenge['name']}“ bude nevratně smazána všem týmům. '
+          'Zaznamenané běhy zůstanou zachované.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Zrušit'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Smazat výzvu'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await SupabaseService.deleteChallengeById(challenge['id'] as int);
+      if (!mounted) return;
+      setState(() {
+        _challenges = _challenges.where((c) => c['id'] != challenge['id']).toList();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Výzva byla smazána.'), backgroundColor: Colors.green),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(formatBackendError(e, context: 'Smazání výzvy selhalo')), backgroundColor: Colors.red),
+      );
+    }
   }
 
   Future<void> _showChallengeDetails(Map<String, dynamic> challenge) async {
