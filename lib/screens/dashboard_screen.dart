@@ -224,7 +224,10 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
       // se do Health Connect mohou propsat se zpožděním.
       // TODO: vrátit to na synchronizaci od data poslední synchronizace.
       final minLookback = DateTime.now().subtract(const Duration(days: 60));
-      final effectiveStartTime = _lastSyncAt!.isBefore(minLookback) ? _lastSyncAt! : minLookback;
+      // Nový účet ještě nemá žádnou synchronizaci ani aktivitu (_lastSyncAt == null).
+      final lastSyncAt = _lastSyncAt;
+      final effectiveStartTime =
+          lastSyncAt != null && lastSyncAt.isBefore(minLookback) ? lastSyncAt : minLookback;
 
       var noRunningSessions = false;
       final insertedCount = await SupabaseService.restoreActivities(
@@ -450,6 +453,7 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
               else
                 DropdownButtonFormField<int>(
                   key: ValueKey(_selectedChallengeId),
+                  isExpanded: true,
                   initialValue: _selectedChallengeId,
                   decoration: const InputDecoration(
                     border: OutlineInputBorder(),
@@ -459,12 +463,20 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
                     final name = (challenge['name'] ?? 'Výzva').toString();
                     final dateValue = challenge['start_date']?.toString() ?? '';
                     final date = DateTime.tryParse(dateValue)?.toLocal();
-                    final label = date != null
-                        ? '$name (${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year})'
-                        : name;
+                    final dateLabel = date != null
+                        ? ' (${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year})'
+                        : '';
                     return DropdownMenuItem<int>(
                       value: challenge['id'] as int,
-                      child: Text(label),
+                      // Shorten only the name so the date stays visible.
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(name, overflow: TextOverflow.ellipsis),
+                          ),
+                          Text(dateLabel),
+                        ],
+                      ),
                     );
                   }).toList(),
                   onChanged: (value) {

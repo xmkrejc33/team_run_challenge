@@ -192,6 +192,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         labelText: 'Jméno', border: OutlineInputBorder())),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<int>(
+                  isExpanded: true,
                   initialValue: _selectedTeamId,
                   items: _availableTeams
                       .map((t) => DropdownMenuItem<int>(
