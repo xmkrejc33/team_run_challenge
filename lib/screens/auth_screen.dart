@@ -142,6 +142,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         : _availableTeams.isEmpty
                             ? const Text('V databázi nebyly nalezeny žádné týmy.', style: TextStyle(color: Colors.red)) // Zobrazí text, pokud není žádný tým dostupný
                             : DropdownButtonFormField<int>(
+                                isExpanded: true,
                                 initialValue: _selectedTeamId,
                                 decoration: const InputDecoration(labelText: 'Vyberte svůj tým', border: OutlineInputBorder()), // Přidá pole pro výběr týmu (pouze při registraci)
                                 items: _availableTeams.map((team) => DropdownMenuItem<int>(value: team['id'] as int, child: Text(team['name'] ?? 'Tým'))).toList(), // Vygeneruje položky pro výběr týmu (pouze při registraci)
