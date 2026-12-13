@@ -133,6 +133,21 @@ class SupabaseService {
     await client.from('activities').update({'deleted': false}).inFilter('id', ids).eq('user_id', userId);
   }
 
+  /// Smaže neukončenou výzvu, kterou založil přihlášený uživatel.
+  static Future<void> deleteChallengeById(int id) async {
+    final userId = await requireAuthenticatedUserId();
+    // RLS nepovolené smazání tiše přeskočí, proto kontrolujeme vrácené řádky.
+    final deleted = await client
+        .from('challenges')
+        .delete()
+        .eq('id', id)
+        .eq('originator_id', userId)
+        .select('id');
+    if (deleted.isEmpty) {
+      throw Exception('Výzvu může smazat jen její zakladatel, dokud není ukončená.');
+    }
+  }
+
   static Future<String> requireAuthenticatedUserId() async {
     await client.auth.refreshSession();
     final user = client.auth.currentUser;
