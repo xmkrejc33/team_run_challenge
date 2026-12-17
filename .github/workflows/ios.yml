@@ -52,7 +52,7 @@ jobs:
   simulator:
     if: github.event_name != 'workflow_dispatch'
     needs: check
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 40
     defaults:
       run:
@@ -102,7 +102,7 @@ jobs:
 
   certificates:
     if: github.event_name == 'workflow_dispatch' && inputs.create_certificates
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -121,7 +121,7 @@ jobs:
     if: >-
       always() && github.event_name == 'workflow_dispatch' && inputs.testflight &&
       needs.check.result == 'success' && needs.certificates.result != 'failure'
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 60
     defaults:
       run:
