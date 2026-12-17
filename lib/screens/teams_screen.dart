@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/supabase_service.dart';
 import '../utils/helpers.dart';
 import 'app_menu.dart';
+import 'member_screen.dart';
 
 class TeamsScreen extends StatefulWidget {
   const TeamsScreen({super.key});
@@ -158,10 +159,14 @@ class _TeamsScreenState extends State<TeamsScreen> {
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final member = members[index];
+                      // Vlastní profil má uživatel na stránce Profil.
+                      final isMe = member['user_id']?.toString() == _supabase.auth.currentUser?.id;
                       return ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: _buildMemberAvatar(member['avatar_base64']?.toString()),
                         title: Text((member['runner_name'] ?? 'Neznámý člen').toString()),
+                        trailing: isMe ? null : const Icon(Icons.chevron_right),
+                        onTap: isMe ? null : () => _openMember(member, team),
                       );
                     },
                   ),
@@ -177,6 +182,20 @@ class _TeamsScreenState extends State<TeamsScreen> {
           ],
         );
       },
+    );
+  }
+
+  void _openMember(Map<String, dynamic> member, Map<String, dynamic> team) {
+    // Dialog zůstává otevřený, takže se zpět vrací na seznam členů.
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MemberScreen(
+          userId: member['user_id'].toString(),
+          runnerName: (member['runner_name'] ?? 'Neznámý člen').toString(),
+          teamName: team['name'].toString(),
+          avatarBase64: member['avatar_base64']?.toString(),
+        ),
+      ),
     );
   }
 
@@ -200,11 +219,7 @@ class _TeamsScreenState extends State<TeamsScreen> {
       final runnerName = (profile['runner_name'] ?? '').toString().trim();
 
       if (belongsToTeam && runnerName.isNotEmpty) {
-        final alreadyListed = members.any((member) {
-          final listedUserId = member['user_id']?.toString();
-          final listedRunnerName = (member['runner_name'] ?? '').toString().trim().toLowerCase();
-          return (userId != null && listedUserId == userId) || listedRunnerName == runnerName.toLowerCase();
-        });
+        final alreadyListed = members.any((member) => member['user_id']?.toString() == userId);
         if (!alreadyListed) {
           members.add({
             'user_id': userId,

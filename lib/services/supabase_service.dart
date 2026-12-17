@@ -79,13 +79,9 @@ class SupabaseService {
   }
 
   static Future<DateTime?> loadLastActivityUploadAt({
-    required String runnerName,
-    required String teamName,
     required String userId,
   }) async {
     final activities = await loadActivitiesSafe(
-      runnerName: runnerName,
-      teamName: teamName,
       userId: userId,
       ascending: false,
     );
@@ -103,19 +99,6 @@ class SupabaseService {
   }
 
   // Aktivity se nemažou fyzicky, jen se označí jako deleted, aby je sync znovu neobnovil.
-  static Future<void> deleteCurrentUserActivities({
-    required String runnerName,
-    required String teamName,
-  }) async {
-    final userId = await requireAuthenticatedUserId();
-    await client
-        .from('activities')
-        .update({'deleted': true})
-        .eq('user_id', userId)
-        .eq('runner_name', runnerName.trim())
-        .eq('team_name', teamName.trim());
-  }
-
   static Future<void> deleteActivityById(int id) async {
     final userId = await requireAuthenticatedUserId();
     await client.from('activities').update({'deleted': true}).eq('id', id).eq('user_id', userId);
@@ -256,9 +239,9 @@ class SupabaseService {
     }).toList();
   }
 
+  /// Aktivity patří účtu (user_id), jméno slouží jen k zobrazení. Podle jména
+  /// se nefiltruje: může se změnit a dva lidé se mohou jmenovat stejně.
   static Future<List<Map<String, dynamic>>> loadActivitiesSafe({
-    String? runnerName,
-    String? teamName,
     String? userId,
     bool ascending = false,
     bool includeDeleted = false,
@@ -268,7 +251,10 @@ class SupabaseService {
     final data = await _loadWithFallbacks([
       _FallbackAttempt(
         context: 'activities select failed',
-        load: () => client.from('activities').select('id, user_id, team_name, runner_name, km, start_time, end_time, created_at, deleted'),
+        load: () {
+          final query = client.from('activities').select('id, user_id, team_name, runner_name, km, start_time, end_time, created_at, deleted');
+          return userId == null ? query : query.eq('user_id', userId);
+        },
       ),
       _FallbackAttempt(
         context: 'activities public REST read failed',
@@ -293,11 +279,9 @@ class SupabaseService {
       normalized['deleted'] = normalized['deleted'] == true;
       return normalized;
     }).where((activity) {
-      final matchesRunner = runnerName == null || runnerName.isEmpty || activity['runner_name'] == runnerName;
-      final matchesTeam = teamName == null || teamName.isEmpty || activity['team_name'] == teamName;
       final matchesUser = userId == null || activity['user_id'] == userId;
       final matchesDeleted = includeDeleted || activity['deleted'] != true;
-      return matchesRunner && matchesTeam && matchesUser && matchesDeleted;
+      return matchesUser && matchesDeleted;
     }).toList();
     activities.sort((left, right) {
       final leftTime = DateTime.tryParse((left['start_time'] ?? '').toString());
@@ -378,7 +362,6 @@ class SupabaseService {
 
       // Zahrnujeme i smazané aktivity, aby se ručně smazaný import znovu neobnovil.
       final existingActivities = await loadActivitiesSafe(
-        runnerName: safeRunnerName,
         userId: userId,
         ascending: false,
         includeDeleted: true,

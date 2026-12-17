@@ -38,7 +38,7 @@ class _DebugScreenState extends State<DebugScreen> {
       final consent = await HealthConsent.get(user.id);
       info['Souhlas se sdílením'] = switch (consent) {
         true => 'ano',
-        false => 'vypnutý v Profilu',
+        false => 'vypnutý v Nastavení',
         null => 'zatím nerozhodnuto',
       };
     }

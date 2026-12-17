@@ -132,15 +132,23 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
   Future<List<Map<String, dynamic>>> _fetchActivitiesForDashboard() async {
     try {
       final data = await SupabaseService.loadActivitiesSafe(ascending: false); // Načítá aktivity ze databáze
-      final profiles = await _supabaseProfilesForAvatars();
+      final profiles = await _loadActivityProfiles();
       final avatarByUser = <String, String>{
         for (final profile in profiles)
           if ((profile['user_id'] ?? '').toString().trim().isNotEmpty &&
               (profile['avatar_base64'] ?? '').toString().trim().isNotEmpty)
             profile['user_id'].toString(): profile['avatar_base64'].toString(),
       };
+      // Zobrazuje se aktuální jméno z profilu, ne jméno platné v době nahrání.
+      final nameByUser = <String, String>{
+        for (final profile in profiles)
+          if ((profile['runner_name'] ?? '').toString().trim().isNotEmpty)
+            profile['user_id'].toString(): profile['runner_name'].toString().trim(),
+      };
       for (final activity in data) {
-        activity['avatar_base64'] = avatarByUser[activity['user_id']?.toString()];
+        final userId = activity['user_id']?.toString();
+        activity['avatar_base64'] = avatarByUser[userId];
+        activity['runner_name'] = nameByUser[userId] ?? activity['runner_name'];
       }
       _dashboardActivitiesError = null; // Resetuje chybu při načítání aktivit pro domovskou stránku
       return data;
@@ -151,14 +159,14 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
     }
   }
 
-  Future<List<Map<String, dynamic>>> _supabaseProfilesForAvatars() async {
+  Future<List<Map<String, dynamic>>> _loadActivityProfiles() async {
     try {
       final rows = await SupabaseService.client
           .from('profiles')
           .select('user_id, runner_name, avatar_base64');
       return List<Map<String, dynamic>>.from(rows);
     } catch (e) {
-      debugPrint('Dashboard avatar profiles load failed: $e');
+      debugPrint('Dashboard activity profiles load failed: $e');
       return const [];
     }
   }
@@ -179,8 +187,6 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
       final stored = profile['last_sync_at']?.toString();
       DateTime? lastSyncAt = DateTime.tryParse(stored ?? '')?.toLocal();
       lastSyncAt ??= (await SupabaseService.loadLastActivityUploadAt(
-        runnerName: (profile['runner_name'] ?? '').toString(),
-        teamName: (profile['team_name'] ?? '').toString(),
         userId: (profile['user_id'] ?? '').toString(),
       ))?.toLocal();
       if (mounted) setState(() => _lastSyncAt = lastSyncAt);
@@ -272,7 +278,7 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
   static bool _healthSharingDeclinedThisRun = false;
 
   /// Vrátí true, pokud uživatel (tento účet) souhlasí se sdílením běhů.
-  /// Kdo ještě nerozhodl, toho se zeptá; kdo souhlas vypnul v Profilu,
+  /// Kdo ještě nerozhodl, toho se zeptá; kdo souhlas vypnul v Nastavení,
   /// toho se už neptá a synchronizace se neprovede.
   Future<bool> _ensureHealthSharingConsent() async {
     final String userId;
