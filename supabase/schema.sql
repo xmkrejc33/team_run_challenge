@@ -1,4 +1,4 @@
--- Aktuální schéma databáze Team Run Challenge (stav produkce k 2026-12-11).
+-- Aktuální schéma databáze Team Run Challenge (stav produkce k 2026-12-13).
 -- Slouží jako dokumentace a pro založení NOVÉ, prázdné databáze Supabase.
 -- Na existující databázi nespouštět. Neobsahuje žádná data.
 
@@ -117,8 +117,7 @@ AS $function$
 begin
   update public.profiles
   set last_sync_at = now(), updated_at = now()
-  where runner_name = new.runner_name
-    and team_name is not distinct from new.team_name;
+  where user_id = new.user_id;
 
   return new;
 end;

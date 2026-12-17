@@ -52,11 +52,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _loadData() async {
     final user = _supabase.auth.currentUser;
     Map<String, dynamic>? profile;
-    String? runnerName;
     if (user != null) {
       profile = await SupabaseService.loadCurrentProfile();
-      runnerName = (profile['runner_name'] ?? '').toString().trim();
-      _nameController.text = runnerName;
+      _nameController.text = (profile['runner_name'] ?? '').toString().trim();
       _avatarBase64 = profile['avatar_base64']?.toString();
       _selectedTeamId = profile['team_id'] is int
           ? profile['team_id']
@@ -66,7 +64,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     final teams = await SupabaseService.loadTeamsSafe();
     final activities = await SupabaseService.loadActivitiesSafe(
-      runnerName: runnerName,
       userId: user?.id,
       ascending: false,
     );
@@ -463,10 +460,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     try {
       final profile = await SupabaseService.loadCurrentProfile();
-      final runnerName = (profile['runner_name'] ?? '').toString().trim();
       final userId = (profile['user_id'] ?? '').toString();
       final allActivities = await SupabaseService.loadActivitiesSafe(
-        runnerName: runnerName,
         userId: userId,
         ascending: false,
         includeDeleted: true,
@@ -514,7 +509,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _isSavingActivities = true);
     try {
       final profile = await SupabaseService.loadCurrentProfile();
-      final runnerName = (profile['runner_name'] ?? '').toString().trim();
       final userId = (profile['user_id'] ?? '').toString();
       final toDelete = <int>[];
       final toRestore = <int>[];
@@ -539,7 +533,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
 
       final refreshed = await SupabaseService.loadActivitiesSafe(
-        runnerName: runnerName,
         userId: userId,
         ascending: false,
       );
