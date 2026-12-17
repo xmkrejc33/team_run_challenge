@@ -139,7 +139,6 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
               (profile['avatar_base64'] ?? '').toString().trim().isNotEmpty)
             profile['user_id'].toString(): profile['avatar_base64'].toString(),
       };
-      // Zobrazuje se aktuální jméno z profilu, ne jméno platné v době nahrání.
       final nameByUser = <String, String>{
         for (final profile in profiles)
           if ((profile['runner_name'] ?? '').toString().trim().isNotEmpty)
@@ -148,7 +147,7 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
       for (final activity in data) {
         final userId = activity['user_id']?.toString();
         activity['avatar_base64'] = avatarByUser[userId];
-        activity['runner_name'] = nameByUser[userId] ?? activity['runner_name'];
+        activity['runner_name'] = nameByUser[userId];
       }
       _dashboardActivitiesError = null; // Resetuje chybu při načítání aktivit pro domovskou stránku
       return data;
@@ -221,7 +220,6 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
 
     try {
       final profile = await SupabaseService.loadCurrentProfile();
-      final runnerName = (profile['runner_name'] ?? 'Anonymní běžec').toString();
       final teamName = (profile['team_name'] ?? 'Neznámý tým').toString();
       debugPrint('Health sync: using shared restoreActivities handler');
 
@@ -237,7 +235,6 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
 
       var noRunningSessions = false;
       final insertedCount = await SupabaseService.restoreActivities(
-        runnerName: runnerName,
         teamName: teamName,
         startTime: effectiveStartTime,
         onStatusUpdate: (status) => debugPrint('Health sync: $status'),
