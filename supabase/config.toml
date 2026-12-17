@@ -8,9 +8,8 @@
 project_id = "team-run-challenge"
 
 [auth.email]
-# Zapínat až ve chvíli, kdy mají všichni verzi aplikace s obrazovkou pro kód:
-# starší verze nové registrace po zapnutí nedokončí.
-enable_confirmations = false
+# Zapnuto 2026-12-17. Verze aplikace bez obrazovky pro kód registraci nedokončí.
+enable_confirmations = true
 otp_expiry = 3600
 
 [auth.email.smtp]
