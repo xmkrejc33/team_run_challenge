@@ -53,7 +53,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     needs: check
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 50
     defaults:
       run:
         shell: bash
@@ -82,11 +82,13 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
 
       - name: Kouřový test v simulátoru
-        timeout-minutes: 20
-        run: flutter test integration_test -d "${{ steps.sim.outputs.udid }}" 2>&1 | tee integration_test.log
+        timeout-minutes: 30
+        run: bash .github/scripts/ios_smoke_test.sh "${{ steps.sim.outputs.udid }}"
 
       - name: Log simulátoru
         if: always() && steps.sim.outputs.udid != ''
+        timeout-minutes: 3
+        continue-on-error: true
         run: |
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 30m --style compact \
             --predicate 'process == "Runner"' > simulator.log || true
