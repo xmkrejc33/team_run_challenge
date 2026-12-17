@@ -278,7 +278,7 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
   static bool _healthSharingDeclinedThisRun = false;
 
   /// Vrátí true, pokud uživatel (tento účet) souhlasí se sdílením běhů.
-  /// Kdo ještě nerozhodl, toho se zeptá; kdo souhlas vypnul v Profilu,
+  /// Kdo ještě nerozhodl, toho se zeptá; kdo souhlas vypnul v Nastavení,
   /// toho se už neptá a synchronizace se neprovede.
   Future<bool> _ensureHealthSharingConsent() async {
     final String userId;

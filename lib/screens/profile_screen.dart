@@ -1,15 +1,13 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/supabase_service.dart';
-import '../utils/health_consent.dart';
-import '../utils/health_helper.dart';
+import '../utils/helpers.dart';
+import '../widgets/runner_header.dart';
+import '../widgets/runs_overview.dart';
 import 'app_menu.dart';
-import 'auth_screen.dart';
 import 'debug_screen.dart';
 
+/// Vlastní profil: totéž co profil ostatních běžců a navíc úprava aktivit.
+/// Jméno, avatar, tým a účet se mění v Nastavení.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -18,30 +16,21 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  final _supabase = Supabase.instance.client;
-  final _imagePicker = ImagePicker();
-  final TextEditingController _nameController = TextEditingController();
-  String? _avatarBase64;
+  ImageProvider? _avatar;
+  String _runnerName = '';
+  String _teamName = '';
   bool _isLoading = true;
-  bool _isSavingProfile = false;
-  List<Map<String, dynamic>> _availableTeams = [];
   List<Map<String, dynamic>> _userActivities = [];
+  List<Map<String, dynamic>> _allChallenges = [];
+  int? _selectedChallengeId; // null = všechny běhy
   Map<int, bool> _activityKeptById = {};
-  int? _selectedTeamId;
-  int? _initialTeamId;
   bool _isEditingActivities = false;
   bool _isLoadingActivityEdit = false;
   bool _isSavingActivities = false;
-  bool _isDeletingAccount = false;
-  bool? _healthSharingConsent;
   bool _showAllActivities = false;
 
-  static const _collapsedActivityCount = 5;
-
-  int get _visibleActivityCount =>
-      _isEditingActivities || _showAllActivities
-          ? _userActivities.length
-          : _userActivities.length.clamp(0, _collapsedActivityCount);
+  bool _isActivityKept(Map<String, dynamic> activity) =>
+      _activityKeptById[activity['id']] ?? true;
 
   @override
   void initState() {
@@ -49,94 +38,52 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _loadData();
   }
 
+  /// Volá se i po návratu z jiné stránky, kde se mohl profil změnit.
   Future<void> _loadData() async {
-    final user = _supabase.auth.currentUser;
-    Map<String, dynamic>? profile;
-    if (user != null) {
-      profile = await SupabaseService.loadCurrentProfile();
-      _nameController.text = (profile['runner_name'] ?? '').toString().trim();
-      _avatarBase64 = profile['avatar_base64']?.toString();
-      _selectedTeamId = profile['team_id'] is int
-          ? profile['team_id']
-          : int.tryParse(profile['team_id']?.toString() ?? '');
-      _initialTeamId = _selectedTeamId;
-    }
-
-    final teams = await SupabaseService.loadTeamsSafe();
+    final profile = await SupabaseService.loadCurrentProfile();
     final activities = await SupabaseService.loadActivitiesSafe(
-      userId: user?.id,
+      userId: profile['user_id'].toString(),
       ascending: false,
     );
 
-    final healthSharingConsent = user != null && HealthHelper.isSupported
-        ? await HealthConsent.get(user.id)
-        : null;
+    // Bez výzev se jen nenabídne výběr, zbytek profilu funguje dál.
+    var challenges = <Map<String, dynamic>>[];
+    try {
+      challenges = await SupabaseService.loadChallengesSafe();
+    } catch (e) {
+      debugPrint('Načtení výzev pro profil selhalo: $e');
+    }
 
     if (!mounted) return;
     setState(() {
-      _healthSharingConsent = healthSharingConsent;
-      _availableTeams = teams;
-      _userActivities = activities;
+      _avatar = decodeAvatar(profile['avatar_base64']?.toString());
+      _runnerName = (profile['runner_name'] ?? '').toString().trim();
+      _teamName = (profile['team_name'] ?? '').toString().trim();
+      // Rozdělané úpravy pracují i se smazanými běhy, seznam nepřepisovat.
+      if (!_isEditingActivities) _userActivities = activities;
+      _allChallenges = challenges;
       _isLoading = false;
     });
   }
 
-  Future<void> _saveProfile() async {
-    setState(() => _isSavingProfile = true);
-    try {
-      final selectedTeam =
-          _availableTeams.firstWhere((t) => t['id'] == _selectedTeamId);
-      await SupabaseService.saveCurrentProfile(
-        runnerName: _nameController.text.trim(),
-        teamId: _selectedTeamId,
-        teamName: selectedTeam['name'].toString(),
-        avatarBase64: _avatarBase64,
-      );
-      if (_selectedTeamId != _initialTeamId) _initialTeamId = _selectedTeamId;
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Profil uložen.')));
-      }
-    } catch (e) {
-      debugPrint(e.toString());
-    }
-    if (mounted) setState(() => _isSavingProfile = false);
-  }
-
-  Future<void> _pickProfileImage() async {
-    try {
-      final image = await _imagePicker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 75,
-        maxWidth: 800,
-        maxHeight: 800,
-      );
-      if (image == null) return;
-
-      final imageBytes = await image.readAsBytes();
-      if (!mounted) return;
-      setState(() => _avatarBase64 = base64Encode(imageBytes));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Fotografii se nepodařilo načíst: $e')),
-      );
-    }
-  }
-
-  ImageProvider<Object>? _profileImage() {
-    final avatar = _avatarBase64?.trim();
-    if (avatar == null || avatar.isEmpty) return null;
-    try {
-      return MemoryImage(base64Decode(avatar));
-    } on FormatException {
-      debugPrint('Profilový obrázek má neplatný base64 formát.');
-      return null;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    final challenges = challengesForRunner(
+      challenges: _allChallenges,
+      activities: _userActivities,
+      teamName: _teamName,
+    );
+    final selectedChallenge =
+        challenges.where((c) => c['id'] == _selectedChallengeId).firstOrNull;
+    final activities = selectedChallenge == null
+        ? _userActivities
+        : _userActivities
+            .where((a) => isActivityInChallenge(a, selectedChallenge))
+            .toList();
+    final visibleActivityCount = _isEditingActivities || _showAllActivities
+        ? activities.length
+        : activities.length.clamp(0, collapsedRunCount);
+
     return Scaffold(
       appBar: AppBar(
         // Dlouhé podržení nadpisu otevře skrytou diagnostiku (pro testery).
@@ -149,7 +96,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         backgroundColor: Colors.orange,
         foregroundColor: Colors.white,
         leading: buildBackToDashboardButton(context),
-        actions: [buildAppMenu(context)],
+        actions: [buildAppMenu(context, onReturn: _loadData)],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -158,71 +105,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
               padding: EdgeInsets.fromLTRB(
                   16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
               child: Column(children: [
-                GestureDetector(
-                  onTap: _pickProfileImage,
-                  child: Stack(
-                    alignment: Alignment.bottomRight,
-                    children: [
-                      CircleAvatar(
-                        radius: 46,
-                        backgroundImage: _profileImage(),
-                        child: _profileImage() == null
-                            ? const Icon(Icons.person, size: 46)
-                            : null,
-                      ),
-                      Container(
-                        decoration: const BoxDecoration(
-                          color: Colors.orange,
-                          shape: BoxShape.circle,
-                        ),
-                        padding: const EdgeInsets.all(7),
-                        child: const Icon(Icons.edit,
-                            color: Colors.white, size: 18),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                    controller: _nameController,
-                    decoration: const InputDecoration(
-                        labelText: 'Jméno', border: OutlineInputBorder())),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<int>(
-                  isExpanded: true,
-                  initialValue: _selectedTeamId,
-                  items: _availableTeams
-                      .map((t) => DropdownMenuItem<int>(
-                          value: t['id'] as int, child: Text(t['name'])))
-                      .toList(),
-                  onChanged: (v) => setState(() => _selectedTeamId = v),
-                  decoration: const InputDecoration(
-                      labelText: 'Tým', border: OutlineInputBorder()),
+                RunnerHeader(
+                  avatar: _avatar,
+                  runnerName: _runnerName,
+                  teamName: _teamName,
                 ),
                 const SizedBox(height: 20),
-                ElevatedButton(
-                  onPressed: _isSavingProfile ? null : _saveProfile,
-                  style:
-                      ElevatedButton.styleFrom(backgroundColor: Colors.orange),
-                  child: const Text('Uložit změny'),
+                ChallengePicker(
+                  challenges: challenges,
+                  selectedId: selectedChallenge?['id'] as int?,
+                  onChanged: (value) =>
+                      setState(() => _selectedChallengeId = value),
                 ),
-                if (HealthHelper.isSupported) ...[
-                  const SizedBox(height: 16),
-                  Card(
-                    margin: EdgeInsets.zero,
-                    child: SwitchListTile(
-                      secondary: const Icon(Icons.favorite_outline),
-                      title: const Text('Sdílet běhy s týmem'),
-                      subtitle: Text(
-                        'Odesílá čas a vzdálenost běhů z '
-                        '${HealthHelper.providerName} do týmových výzev.',
-                      ),
-                      value: _healthSharingConsent == true,
-                      onChanged: _setHealthSharingConsent,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 24),
+                const SizedBox(height: 12),
+                RunTotalCard(
+                  // Při úpravách se odškrtnuté běhy nepočítají.
+                  activities: activities.where(_isActivityKept),
+                  inChallenge: selectedChallenge != null,
+                ),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
@@ -273,186 +174,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                if (_userActivities.isEmpty && !_isEditingActivities)
-                  const Text('Zatím nemáte žádné aktivity.')
+                if (activities.isEmpty)
+                  Text(selectedChallenge == null
+                      ? 'Zatím nemáte žádné aktivity.'
+                      : 'V této výzvě zatím nemáte žádné aktivity.')
                 else
                   ListView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _visibleActivityCount,
+                    itemCount: visibleActivityCount,
                     itemBuilder: (context, index) {
-                      final activity = _userActivities[index];
+                      final activity = activities[index];
                       final id = activity['id'];
-                      final isKept =
-                          id is int ? (_activityKeptById[id] ?? true) : true;
-                      final teamName =
-                          (activity['team_name'] ?? 'Neznámý tým').toString();
-                      final km = (activity['km'] as num?)?.toDouble() ?? 0.0;
-                      final startTime = activity['start_time'] ??
-                          activity['created_at'] ??
-                          '';
-                      final formattedDate =
-                          _formatActivityDate(startTime.toString());
-
-                      return Card(
-                        margin: const EdgeInsets.symmetric(vertical: 4),
-                        color: _isEditingActivities && !isKept
-                            ? Colors.grey.shade200
+                      return RunTile(
+                        activity: activity,
+                        isKept: _isActivityKept(activity),
+                        onKeptChanged: _isEditingActivities && id is int
+                            ? (kept) =>
+                                setState(() => _activityKeptById[id] = kept)
                             : null,
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundImage: isKept ? _profileImage() : null,
-                            backgroundColor:
-                                isKept ? null : Colors.grey.shade400,
-                            child: _profileImage() == null
-                                ? const Icon(Icons.person)
-                                : null,
-                          ),
-                          title: Text(
-                            teamName,
-                            style: TextStyle(
-                              color: _isEditingActivities && !isKept
-                                  ? Colors.grey.shade700
-                                  : null,
-                            ),
-                          ),
-                          subtitle: Text(
-                            formattedDate,
-                            style: TextStyle(
-                              color: _isEditingActivities && !isKept
-                                  ? Colors.grey
-                                  : null,
-                            ),
-                          ),
-                          trailing: _isEditingActivities
-                              ? Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      '${km.toStringAsFixed(1)} km',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: !isKept
-                                            ? Colors.grey
-                                            : Colors.orange,
-                                      ),
-                                    ),
-                                    Checkbox(
-                                      value: isKept,
-                                      onChanged: id is int
-                                          ? (value) => setState(() =>
-                                              _activityKeptById[id] =
-                                                  value ?? false)
-                                          : null,
-                                    ),
-                                  ],
-                                )
-                              : Text(
-                                  '${km.toStringAsFixed(1)} km',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.orange),
-                                ),
-                          onTap: _isEditingActivities && id is int
-                              ? () => setState(
-                                  () => _activityKeptById[id] = !isKept)
-                              : null,
-                        ),
                       );
                     },
                   ),
                 if (!_isEditingActivities &&
-                    _userActivities.length > _collapsedActivityCount)
-                  TextButton.icon(
+                    activities.length > collapsedRunCount)
+                  ShowAllRunsButton(
+                    showAll: _showAllActivities,
+                    totalCount: activities.length,
                     onPressed: () => setState(
                         () => _showAllActivities = !_showAllActivities),
-                    icon: Icon(_showAllActivities
-                        ? Icons.expand_less
-                        : Icons.expand_more),
-                    label: Text(_showAllActivities
-                        ? 'Zobrazit méně'
-                        : 'Zobrazit všechny (${_userActivities.length})'),
                   ),
-                const SizedBox(height: 24),
-                const Divider(),
-                TextButton.icon(
-                  onPressed: _isDeletingAccount ? null : _confirmDeleteAccount,
-                  icon: _isDeletingAccount
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.delete_forever),
-                  label: const Text('Smazat účet'),
-                  style: TextButton.styleFrom(foregroundColor: Colors.red),
-                ),
               ]),
             ),
     );
-  }
-
-  Future<void> _setHealthSharingConsent(bool enable) async {
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId == null) return;
-    if (enable && !await HealthConsent.showDialogFor(context)) return;
-    await HealthConsent.set(userId, enable);
-    if (!mounted) return;
-    setState(() => _healthSharingConsent = enable);
-    if (!enable) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Nové běhy se už nebudou odesílat. Dříve odeslané běhy '
-            'můžete smazat v seznamu aktivit níže.',
-          ),
-        ),
-      );
-    }
-  }
-
-  Future<void> _confirmDeleteAccount() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Smazat účet?'),
-        content: const Text(
-          'Účet, profil a všechny vaše aktivity budou nevratně smazány. '
-          'Týmy a výzvy, které jste založili, zůstanou ostatním členům zachované.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Zrušit'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('Smazat účet'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    setState(() => _isDeletingAccount = true);
-    try {
-      await SupabaseService.deleteCurrentAccount();
-      if (!mounted) return;
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const AuthScreen()),
-        (route) => false,
-      );
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Účet byl smazán.')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isDeletingAccount = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Účet se nepodařilo smazat: $e')),
-      );
-    }
   }
 
   Future<void> _startEditingActivities() async {
@@ -551,11 +305,5 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('Uložení se nezdařilo: $e')));
     }
-  }
-
-  String _formatActivityDate(String rawValue) {
-    final parsed = DateTime.tryParse(rawValue)?.toLocal();
-    if (parsed == null) return 'Neznámé datum';
-    return '${parsed.day.toString().padLeft(2, '0')}.${parsed.month.toString().padLeft(2, '0')}.${parsed.year} ${parsed.hour.toString().padLeft(2, '0')}:${parsed.minute.toString().padLeft(2, '0')}';
   }
 }

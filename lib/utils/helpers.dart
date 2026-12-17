@@ -60,3 +60,42 @@ List<String> parseCsvLabels(String rawTeamNames) {
 Set<String> parseCsvLowerSet(String rawTeamNames) {
   return parseCsvLabels(rawTeamNames).map((name) => name.toLowerCase()).toSet();
 }
+
+/// Výzvy týmů, za které běžec běhá ([teamName]) nebo dříve běhal.
+List<Map<String, dynamic>> challengesForRunner({
+  required List<Map<String, dynamic>> challenges,
+  required List<Map<String, dynamic>> activities,
+  required String teamName,
+}) {
+  final runnerTeams = {
+    teamName.trim().toLowerCase(),
+    for (final activity in activities)
+      (activity['team_name'] ?? '').toString().trim().toLowerCase(),
+  };
+  return challenges
+      .where((challenge) =>
+          parseCsvLowerSet((challenge['team_names'] ?? '').toString())
+              .any(runnerTeams.contains))
+      .toList();
+}
+
+/// Započítává se běh do výzvy? Stejná pravidla jako na domovské stránce:
+/// běh za tým, který se výzvy účastní, mezi jejím začátkem a koncem.
+bool isActivityInChallenge(
+  Map<String, dynamic> activity,
+  Map<String, dynamic> challenge,
+) {
+  final teams = parseCsvLowerSet((challenge['team_names'] ?? '').toString());
+  final team = (activity['team_name'] ?? '').toString().trim().toLowerCase();
+  if (!teams.contains(team)) return false;
+
+  final time = DateTime.tryParse(
+    (activity['start_time'] ?? activity['created_at'] ?? '').toString(),
+  )?.toLocal();
+  if (time == null) return false;
+  final start = DateTime.tryParse((challenge['start_date'] ?? '').toString())?.toLocal();
+  final end = DateTime.tryParse((challenge['end_date'] ?? '').toString())?.toLocal();
+  if (start != null && time.isBefore(start)) return false;
+  if (end != null && time.isAfter(end)) return false;
+  return true;
+}

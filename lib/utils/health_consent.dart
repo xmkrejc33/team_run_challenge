@@ -5,7 +5,7 @@ import 'health_helper.dart';
 
 /// Souhlas se sdílením běhů z Health s týmem (App Review 5.1.3(i),
 /// Health Connect policy). Ukládá se lokálně pro každý účet zvlášť:
-/// true = souhlasí, false = souhlas vypnul v Profilu, null = ještě nerozhodl.
+/// true = souhlasí, false = souhlas vypnul v Nastavení, null = ještě nerozhodl.
 class HealthConsent {
   static const String _prefsPrefix = 'health_sharing_consent_';
 
@@ -32,8 +32,8 @@ class HealthConsent {
             'odešle na svůj server u každého běhu jen datum a čas začátku a konce a uběhnutou vzdálenost.\n\n'
             'Tyto údaje spolu s vaším jménem běžce a týmem uvidí ostatní přihlášení uživatelé aplikace '
             '(členové týmů a účastníci výzev).\n\n'
-            'Tep ani jiné zdravotní údaje se neodesílají. Souhlas můžete kdykoli vypnout v Profilu, '
-            'své běhy smazat a v Profilu smazat i celý účet včetně všech dat.',
+            'Tep ani jiné zdravotní údaje se neodesílají. Souhlas můžete kdykoli vypnout v Nastavení, '
+            'své běhy smazat v Profilu a v Nastavení smazat i celý účet včetně všech dat.',
           ),
         ),
         actions: [

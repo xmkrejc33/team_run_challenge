@@ -251,7 +251,10 @@ class SupabaseService {
     final data = await _loadWithFallbacks([
       _FallbackAttempt(
         context: 'activities select failed',
-        load: () => client.from('activities').select('id, user_id, team_name, runner_name, km, start_time, end_time, created_at, deleted'),
+        load: () {
+          final query = client.from('activities').select('id, user_id, team_name, runner_name, km, start_time, end_time, created_at, deleted');
+          return userId == null ? query : query.eq('user_id', userId);
+        },
       ),
       _FallbackAttempt(
         context: 'activities public REST read failed',
