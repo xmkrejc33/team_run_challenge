@@ -41,7 +41,7 @@ jobs:
         with:
           channel: stable
           # Stejná verze jako lokálně, ať analyzér hlásí totéž.
-          flutter-version: 3.44.4
+          flutter-version: 3.44.9
           cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
@@ -53,7 +53,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     needs: check
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -63,10 +63,16 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.44.4
+          flutter-version: 3.44.9
           cache: true
 
       - run: flutter pub get
+
+      # Sestavit ještě před spuštěním simulátoru: obojí najednou runner
+      # s Xcode 27 přetíží tak, že sestavení nedoběhne.
+      - name: Sestavení pro simulátor
+        timeout-minutes: 20
+        run: flutter build ios --simulator --debug
 
       - name: Spuštění simulátoru iPhonu
         id: sim
@@ -135,7 +141,7 @@ jobs:
         with:
           channel: stable
           # Stejná verze jako lokálně, ať analyzér hlásí totéž.
-          flutter-version: 3.44.4
+          flutter-version: 3.44.9
           cache: true
 
       - run: flutter pub get
