@@ -43,6 +43,7 @@ kotlin {
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.0")
     implementation("androidx.health.connect:connect-client:1.2.0-alpha02")
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 }
 
 flutter {

@@ -82,6 +82,16 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
       }
       loadDistance(start: start, end: end, result: result)
 
+    case "getRunRouteInfo":
+      guard let start = Self.date(args["startMillis"]), let end = Self.date(args["endMillis"]) else {
+        result(FlutterError(code: "BAD_ARGS", message: "Chybí startMillis/endMillis", details: nil))
+        return
+      }
+      loadRouteInfo(start: start, end: end, result: result)
+
+    case "requestRouteAccess":
+      requestRouteAccess(result: result)
+
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -158,6 +168,80 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
       }
       Self.log("running workouts found=\(sessions.count)")
       Self.reply(result, ["runningSessions": sessions])
+    }
+    store.execute(query)
+  }
+
+  // MARK: - Trasy
+
+  /// Trasy mají v HealthKitu vlastní oprávnění, odděleně od tréninků.
+  private func requestRouteAccess(result: @escaping FlutterResult) {
+    guard HKHealthStore.isHealthDataAvailable() else {
+      result(0)
+      return
+    }
+    let readTypes: Set<HKObjectType> = [HKObjectType.workoutType(), HKSeriesType.workoutRoute()]
+    store.requestAuthorization(toShare: nil, read: readTypes) { _, error in
+      if let error = error {
+        Self.log("route authorization error: \(error.localizedDescription)")
+      }
+      Self.reply(result, 0)
+    }
+  }
+
+  /// Zjistí, které běhy mají GPS trasu. Vrací jen počet bodů, ne souřadnice.
+  /// Odepřené čtení tras vypadá stejně jako běh bez trasy (iOS to neprozrazuje).
+  private func loadRouteInfo(start: Date, end: Date, result: @escaping FlutterResult) {
+    let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+      HKQuery.predicateForWorkouts(with: .running),
+      HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate),
+    ])
+    let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
+    let query = HKSampleQuery(
+      sampleType: HKObjectType.workoutType(),
+      predicate: predicate,
+      limit: HKObjectQueryNoLimit,
+      sortDescriptors: [sort]
+    ) { [weak self] _, samples, error in
+      if let error = error {
+        Self.log("route workouts query failed: \(error.localizedDescription)")
+        Self.reply(result, FlutterError(code: "QUERY_FAILED", message: error.localizedDescription, details: nil))
+        return
+      }
+      guard let self = self else {
+        Self.reply(result, [[String: Any]]())
+        return
+      }
+      self.collectRouteInfo(workouts: (samples as? [HKWorkout]) ?? [], collected: [], result: result)
+    }
+    store.execute(query)
+  }
+
+  /// Projde tréninky postupně, jeden dotaz na trasu za druhým.
+  private func collectRouteInfo(workouts: [HKWorkout], collected: [[String: Any]], result: @escaping FlutterResult) {
+    guard let workout = workouts.first else {
+      Self.log("route info runs=\(collected.count)")
+      Self.reply(result, collected)
+      return
+    }
+    let query = HKSampleQuery(
+      sampleType: HKSeriesType.workoutRoute(),
+      predicate: HKQuery.predicateForObjects(from: workout),
+      limit: HKObjectQueryNoLimit,
+      sortDescriptors: nil
+    ) { _, samples, error in
+      if let error = error {
+        Self.log("route query failed: \(error.localizedDescription)")
+      }
+      let points = ((samples as? [HKWorkoutRoute]) ?? []).reduce(0) { $0 + $1.count }
+      let info: [String: Any] = [
+        "id": workout.uuid.uuidString,
+        "startMillis": Self.millis(workout.startDate),
+        "originPackage": workout.sourceRevision.source.bundleIdentifier,
+        "status": error != nil ? "ERROR" : (points > 0 ? "DATA" : "NO_DATA"),
+        "pointCount": points,
+      ]
+      self.collectRouteInfo(workouts: Array(workouts.dropFirst()), collected: collected + [info], result: result)
     }
     store.execute(query)
   }
