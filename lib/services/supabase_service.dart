@@ -239,8 +239,7 @@ class SupabaseService {
     }).toList();
   }
 
-  /// Aktivity patří účtu (user_id), jméno slouží jen k zobrazení. Podle jména
-  /// se nefiltruje: může se změnit a dva lidé se mohou jmenovat stejně.
+  /// Aktivity patří účtu (user_id). Jméno běžce v nich není, bere se z profilu.
   static Future<List<Map<String, dynamic>>> loadActivitiesSafe({
     String? userId,
     bool ascending = false,
@@ -252,7 +251,7 @@ class SupabaseService {
       _FallbackAttempt(
         context: 'activities select failed',
         load: () {
-          final query = client.from('activities').select('id, user_id, team_name, runner_name, km, start_time, end_time, created_at, deleted');
+          final query = client.from('activities').select('id, user_id, team_name, km, start_time, end_time, created_at, deleted');
           return userId == null ? query : query.eq('user_id', userId);
         },
       ),
@@ -260,20 +259,19 @@ class SupabaseService {
         context: 'activities public REST read failed',
         load: () => fetchPublicRows(
           table: 'activities',
-          select: 'id,user_id,team_name,runner_name,km,start_time,end_time,created_at,deleted',
+          select: 'id,user_id,team_name,km,start_time,end_time,created_at,deleted',
           orderColumn: null,
         ),
       ),
       _FallbackAttempt(
         context: 'activities minimal read failed',
-        load: () => client.from('activities').select('user_id, team_name, runner_name, km, start_time, end_time, created_at, deleted'),
+        load: () => client.from('activities').select('user_id, team_name, km, start_time, end_time, created_at, deleted'),
       ),
     ], 'activities load');
 
     final activities = List<Map<String, dynamic>>.from(data).map((row) {
       final normalized = Map<String, dynamic>.from(row);
       normalized['team_name'] = (normalized['team_name'] ?? '').toString();
-      normalized['runner_name'] = (normalized['runner_name'] ?? '').toString();
       normalized['user_id'] = normalized['user_id']?.toString();
       normalized['km'] = (normalized['km'] as num?)?.toDouble() ?? 0.0;
       normalized['deleted'] = normalized['deleted'] == true;
@@ -322,7 +320,6 @@ class SupabaseService {
   }
 
   static Future<int> restoreActivities({
-    required String runnerName,
     required String teamName,
     required Function(String) onStatusUpdate,
     required DateTime startTime,
@@ -356,7 +353,6 @@ class SupabaseService {
         return 0;
       }
 
-      final safeRunnerName = runnerName.trim();
       final safeTeamName = teamName.trim();
       final userId = await requireAuthenticatedUserId();
 
@@ -387,7 +383,7 @@ class SupabaseService {
         if (meters <= 10) continue;
 
         final km = meters / 1000.0;
-        if (km <= 0 || safeRunnerName.isEmpty || safeTeamName.isEmpty) continue;
+        if (km <= 0 || safeTeamName.isEmpty) continue;
 
         final activityKey = _activityTimeKeyFromDates(start, end);
         if (existingActivityKeys.contains(activityKey) || !sourceActivityKeys.add(activityKey)) {
@@ -397,7 +393,6 @@ class SupabaseService {
         toInsert.add({
           'user_id': userId,
           'team_name': safeTeamName,
-          'runner_name': safeRunnerName,
           'km': double.parse(km.toStringAsFixed(3)),
           'start_time': start.toIso8601String(),
           'end_time': end.toIso8601String(),
