@@ -1,0 +1,31 @@
+# Nastavení přihlašování v produkci. `supabase config push` mění jen to, co je
+# tu uvedené, ostatní nastavení projektu nechává být.
+#
+# Před nahráním nastavte proměnné SMTP_USER (adresa Gmailu) a SMTP_PASS (heslo
+# aplikace z https://myaccount.google.com/apppasswords). Do repozitáře nepatří.
+#   npx -y supabase config diff
+#   npx -y supabase config push
+project_id = "team-run-challenge"
+
+[auth.email]
+# Zapínat až ve chvíli, kdy mají všichni verzi aplikace s obrazovkou pro kód:
+# starší verze nové registrace po zapnutí nedokončí.
+enable_confirmations = false
+otp_expiry = 3600
+
+[auth.email.smtp]
+enabled = true
+host = "smtp.gmail.com"
+port = 587
+user = "env(SMTP_USER)"
+pass = "env(SMTP_PASS)"
+admin_email = "env(SMTP_USER)"
+sender_name = "Týmová výzva"
+
+[auth.email.template.confirmation]
+subject = "Kód pro dokončení registrace"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Kód pro obnovu hesla"
+content_path = "./supabase/templates/recovery.html"
