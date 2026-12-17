@@ -200,11 +200,7 @@ class _TeamsScreenState extends State<TeamsScreen> {
       final runnerName = (profile['runner_name'] ?? '').toString().trim();
 
       if (belongsToTeam && runnerName.isNotEmpty) {
-        final alreadyListed = members.any((member) {
-          final listedUserId = member['user_id']?.toString();
-          final listedRunnerName = (member['runner_name'] ?? '').toString().trim().toLowerCase();
-          return (userId != null && listedUserId == userId) || listedRunnerName == runnerName.toLowerCase();
-        });
+        final alreadyListed = members.any((member) => member['user_id']?.toString() == userId);
         if (!alreadyListed) {
           members.add({
             'user_id': userId,
