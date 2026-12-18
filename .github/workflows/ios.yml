@@ -52,7 +52,10 @@ jobs:
   simulator:
     if: github.event_name != 'workflow_dispatch'
     needs: check
-    runs-on: xcode-27
+    # Simulátor iOS 27 na runneru xcode-27 se opakovaně zasekával (ani simctl
+    # neodpovídal), proto test běží s iOS 26. Build pro TestFlight dál
+    # sestavuje Xcode 27, takže se kompilace s novým SDK ověří tam.
+    runs-on: macos-26
     timeout-minutes: 75
     defaults:
       run:
@@ -68,8 +71,7 @@ jobs:
 
       - run: flutter pub get
 
-      # Sestavit ještě před spuštěním simulátoru: obojí najednou runner
-      # s Xcode 27 přetíží tak, že sestavení nedoběhne.
+      # Sestavit ještě před spuštěním simulátoru, ať se runner nepřetíží.
       - name: Sestavení pro simulátor
         timeout-minutes: 20
         run: flutter build ios --simulator --debug
