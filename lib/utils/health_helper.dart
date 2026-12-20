@@ -12,6 +12,42 @@ class RunningSession {
   const RunningSession({required this.start, required this.end, this.originPackage});
 }
 
+/// Zda má běh GPS trasu. Obsahuje jen počet bodů, ne souřadnice.
+class RunRouteInfo {
+  final String id;
+  final DateTime start;
+  final String originPackage;
+
+  /// DATA, NO_DATA, CONSENT_REQUIRED (jen Android) nebo ERROR (jen iOS).
+  final String status;
+  final int pointCount;
+
+  const RunRouteInfo({
+    required this.id,
+    required this.start,
+    required this.originPackage,
+    required this.status,
+    required this.pointCount,
+  });
+
+  factory RunRouteInfo.fromMap(Map<dynamic, dynamic> map) => RunRouteInfo(
+        id: map['id'] as String,
+        start: DateTime.fromMillisecondsSinceEpoch(map['startMillis'] as int),
+        originPackage: map['originPackage']?.toString() ?? '?',
+        status: map['status'] as String,
+        pointCount: map['pointCount'] as int,
+      );
+
+  bool get needsConsent => status == 'CONSENT_REQUIRED';
+
+  String get description => switch (status) {
+        'DATA' => 'trasa, $pointCount bodů',
+        'CONSENT_REQUIRED' => 'trasa existuje, čeká na povolení',
+        'NO_DATA' => 'bez trasy',
+        _ => 'chyba čtení',
+      };
+}
+
 class HealthHelper {
   static const MethodChannel _healthChannel = MethodChannel('team_run_challenge/health_connect');
 
@@ -91,15 +127,42 @@ class HealthHelper {
         },
       );
       final meters = (response?['meters'] as num?)?.toDouble() ?? 0.0;
+      // Android k výsledku přidává i jednotlivé záznamy, jen pro log v diagnostice.
+      final records = response?['records'] as List?;
       debugPrint(
         'HealthHelper: getDistanceForSession meters=$meters '
         'used=${response?['usedRecordCount']}/${response?['totalRecordCount']}',
       );
+      if (records != null && records.length > 1) {
+        String time(Object? millis) =>
+            DateTime.fromMillisecondsSinceEpoch(millis as int).toString().substring(11, 19);
+        debugPrint('HealthHelper: záznamy vzdálenosti pro běh ${start.toLocal().toString().substring(0, 19)}: '
+            '${records.take(20).map((r) => '${time(r['startMillis'])}–${time(r['endMillis'])} '
+                '${(r['meters'] as num).round()} m').join(', ')}'
+            '${records.length > 20 ? ', … celkem ${records.length}' : ''}');
+      }
       return meters;
     } catch (e) {
       debugPrint('HealthHelper: getDistanceForSession failed: $e');
       return 0.0;
     }
+  }
+
+  static Future<List<RunRouteInfo>> loadRunRouteInfo(DateTime start, DateTime end) async {
+    if (!isSupported) return const <RunRouteInfo>[];
+    final items = await _healthChannel.invokeMethod<List<dynamic>>('getRunRouteInfo', {
+      'startMillis': start.toUtc().millisecondsSinceEpoch,
+      'endMillis': end.toUtc().millisecondsSinceEpoch,
+    });
+    return [for (final item in items ?? const []) RunRouteInfo.fromMap(item as Map)];
+  }
+
+  /// Systémový dialog pro čtení tras. Android se ptá na trasu konkrétního běhu
+  /// ([sessionId]), iOS na všechny trasy najednou. Vrací počet bodů trasy,
+  /// kterou uživatel na Androidu právě povolil; na iOS vždy 0.
+  static Future<int> requestRouteAccess({String? sessionId}) async {
+    if (!isSupported) return 0;
+    return await _healthChannel.invokeMethod<int>('requestRouteAccess', {'sessionId': sessionId}) ?? 0;
   }
 
   static Future<bool> checkHealthConnectAvailability() async {

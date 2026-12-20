@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       create_certificates:
-        description: 'Jednorázově vytvořit certifikát a profil (fastlane match)'
+        description: 'Vytvořit certifikát a nový profil (poprvé a po změně oprávnění aplikace)'
         type: boolean
         default: false
 
@@ -41,7 +41,7 @@ jobs:
         with:
           channel: stable
           # Stejná verze jako lokálně, ať analyzér hlásí totéž.
-          flutter-version: 3.44.4
+          flutter-version: 3.44.9
           cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
@@ -52,8 +52,11 @@ jobs:
   simulator:
     if: github.event_name != 'workflow_dispatch'
     needs: check
-    runs-on: macos-latest
-    timeout-minutes: 40
+    # Simulátor iOS 27 na runneru xcode-27 se opakovaně zasekával (ani simctl
+    # neodpovídal), proto test běží s iOS 26. Build pro TestFlight dál
+    # sestavuje Xcode 27, takže se kompilace s novým SDK ověří tam.
+    runs-on: macos-26
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash
@@ -63,10 +66,15 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.44.4
+          flutter-version: 3.44.9
           cache: true
 
       - run: flutter pub get
+
+      # Sestavit ještě před spuštěním simulátoru, ať se runner nepřetíží.
+      - name: Sestavení pro simulátor
+        timeout-minutes: 20
+        run: flutter build ios --simulator --debug
 
       - name: Spuštění simulátoru iPhonu
         id: sim
@@ -82,11 +90,22 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
 
       - name: Kouřový test v simulátoru
+        timeout-minutes: 30
+        run: bash .github/scripts/ios_smoke_test.sh "${{ steps.sim.outputs.udid }}"
+
+      - name: Unit testy nativního kódu
         timeout-minutes: 20
-        run: flutter test integration_test -d "${{ steps.sim.outputs.udid }}" 2>&1 | tee integration_test.log
+        # Kouřový test nechá v nastavení sestavení odkaz na svůj smazaný dočasný soubor.
+        run: |
+          flutter build ios --simulator --debug --config-only
+          xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
+            -destination "id=${{ steps.sim.outputs.udid }}" -only-testing:RunnerTests \
+            CODE_SIGNING_ALLOWED=NO -quiet
 
       - name: Log simulátoru
         if: always() && steps.sim.outputs.udid != ''
+        timeout-minutes: 3
+        continue-on-error: true
         run: |
           xcrun simctl spawn "${{ steps.sim.outputs.udid }}" log show --last 30m --style compact \
             --predicate 'process == "Runner"' > simulator.log || true
@@ -102,7 +121,7 @@ jobs:
 
   certificates:
     if: github.event_name == 'workflow_dispatch' && inputs.create_certificates
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -121,7 +140,7 @@ jobs:
     if: >-
       always() && github.event_name == 'workflow_dispatch' && inputs.testflight &&
       needs.check.result == 'success' && needs.certificates.result != 'failure'
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 60
     defaults:
       run:
@@ -133,7 +152,7 @@ jobs:
         with:
           channel: stable
           # Stejná verze jako lokálně, ať analyzér hlásí totéž.
-          flutter-version: 3.44.4
+          flutter-version: 3.44.9
           cache: true
 
       - run: flutter pub get

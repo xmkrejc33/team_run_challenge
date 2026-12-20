@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../services/background_sync.dart';
 import '../utils/app_log.dart';
 import '../utils/health_consent.dart';
 import '../utils/health_helper.dart';
+import '../utils/run_tracking.dart';
+import 'run_tracking_card.dart';
 
 /// Skrytá diagnostická obrazovka pro testování bez Macu (TestFlight, test
 /// u kamaráda). Otevře se dlouhým podržením nadpisu Profil.
@@ -20,6 +23,8 @@ class _DebugScreenState extends State<DebugScreen> {
   List<String> _nativeLog = const [];
   bool _isLoading = true;
   bool _isLoadingRuns = false;
+  bool _isLoadingRoutes = false;
+  List<RunRouteInfo>? _routes;
 
   @override
   void initState() {
@@ -48,6 +53,9 @@ class _DebugScreenState extends State<DebugScreen> {
         // iOS neprozrazuje, zda uživatel čtení povolil; jen zda se už ptal.
         info['Žádost o oprávnění'] = await HealthHelper.authorizationRequestStatus();
       }
+    }
+    if (BackgroundSync.isSupported) {
+      info['Ukládání na pozadí'] = await BackgroundSync.describe();
     }
     final nativeLog = await HealthHelper.nativeLog();
     if (!mounted) return;
@@ -89,11 +97,48 @@ class _DebugScreenState extends State<DebugScreen> {
     await _refresh();
   }
 
+  /// Ověří, které běhy mají GPS trasu. Na Androidu se na trasu cizí aplikace
+  /// musí zeptat systémový dialog, proto [requestFor] = běh, o který žádáme.
+  Future<void> _loadRoutes({RunRouteInfo? requestFor}) async {
+    setState(() => _isLoadingRoutes = true);
+    final end = DateTime.now();
+    final start = end.subtract(const Duration(days: 60));
+    List<RunRouteInfo>? routes;
+    try {
+      if (HealthHelper.isAppleHealth) {
+        await HealthHelper.requestRouteAccess();
+      } else if (requestFor != null) {
+        final points = await HealthHelper.requestRouteAccess(sessionId: requestFor.id);
+        AppLog.add('Debug: dialog trasy vrátil $points bodů (${requestFor.originPackage})');
+      }
+      routes = await HealthHelper.loadRunRouteInfo(start, end);
+      final withData = routes.where((r) => r.status == 'DATA').length;
+      AppLog.add('Debug: trasy za 60 dní: $withData z ${routes.length} běhů');
+    } catch (e) {
+      AppLog.error('Debug: načtení tras: $e');
+    }
+    if (!mounted) return;
+    setState(() {
+      _routes = routes ?? _routes;
+      _isLoadingRoutes = false;
+    });
+  }
+
+  static String _routeLine(RunRouteInfo r) =>
+      '${r.start.toString().substring(0, 16)}  ${r.originPackage}: ${r.description}';
+
   String _report() {
     final buffer = StringBuffer('Team Run Challenge – diagnostika ${DateTime.now()}\n');
     _info.forEach((key, value) => buffer.writeln('$key: $value'));
     if (AppLog.lastError != null) {
       buffer.writeln('Poslední chyba (${AppLog.lastErrorAt}): ${AppLog.lastError}');
+    }
+    final routes = _routes;
+    if (routes != null) {
+      buffer
+        ..writeln('\n--- Trasy běhů ---')
+        ..writeAll(routes.map(_routeLine), '\n')
+        ..writeln();
     }
     if (_nativeLog.isNotEmpty) {
       buffer
@@ -108,7 +153,8 @@ class _DebugScreenState extends State<DebugScreen> {
   }
 
   Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: _report()));
+    final text = _report() + await RunTracking.report();
+    await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Diagnostika zkopírována do schránky.')),
@@ -118,6 +164,8 @@ class _DebugScreenState extends State<DebugScreen> {
   @override
   Widget build(BuildContext context) {
     final logLines = AppLog.lines.reversed.toList();
+    final routes = _routes;
+    final consentRuns = routes?.where((r) => r.needsConsent).toList() ?? const <RunRouteInfo>[];
     return Scaffold(
       appBar: AppBar(
         title: const Text('Diagnostika'),
@@ -161,6 +209,32 @@ class _DebugScreenState extends State<DebugScreen> {
                         : const Icon(Icons.directions_run),
                     label: const Text('Načíst běhy za 60 dní (nic neodesílá)'),
                   ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _isLoadingRoutes ? null : _loadRoutes,
+                    icon: _isLoadingRoutes
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.route),
+                    label: const Text('Ověřit trasy za 60 dní (nic neodesílá)'),
+                  ),
+                  if (consentRuns.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _isLoadingRoutes ? null : () => _loadRoutes(requestFor: consentRuns.last),
+                      icon: const Icon(Icons.lock_open),
+                      label: const Text('Povolit čtení trasy'),
+                    ),
+                  ],
+                  if (routes != null) ...[
+                    const SizedBox(height: 8),
+                    const Text('Trasy běhů', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 4),
+                    _LogBox(lines: routes.reversed.map(_routeLine).toList()),
+                  ],
+                ],
+                if (RunTracking.isSupported) ...[
+                  const SizedBox(height: 16),
+                  const RunTrackingCard(),
                 ],
                 if (_nativeLog.isNotEmpty) ...[
                   const SizedBox(height: 16),

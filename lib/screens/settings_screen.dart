@@ -2,9 +2,11 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../services/background_sync.dart';
 import '../services/supabase_service.dart';
 import '../utils/health_consent.dart';
 import '../utils/health_helper.dart';
+import '../widgets/background_sync_prompt.dart';
 import '../widgets/runner_header.dart';
 import 'app_menu.dart';
 import 'auth_screen.dart';
@@ -135,15 +137,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   if (HealthHelper.isSupported)
                     _buildSection(
                       'Sdílení',
-                      SwitchListTile(
-                        secondary: const Icon(Icons.favorite_outline),
-                        title: const Text('Sdílet běhy s týmem'),
-                        subtitle: Text(
-                          'Odesílá čas a vzdálenost běhů z '
-                          '${HealthHelper.providerName} do týmových výzev.',
-                        ),
-                        value: _healthSharingConsent == true,
-                        onChanged: _setHealthSharingConsent,
+                      Column(
+                        children: [
+                          SwitchListTile(
+                            secondary: const Icon(Icons.favorite_outline),
+                            title: const Text('Sdílet běhy s týmem'),
+                            subtitle: Text(
+                              'Odesílá čas a vzdálenost běhů z '
+                              '${HealthHelper.providerName} do týmových výzev.',
+                            ),
+                            value: _healthSharingConsent == true,
+                            onChanged: _setHealthSharingConsent,
+                          ),
+                          if (BackgroundSync.isSupported)
+                            BackgroundSyncTiles(
+                              // Po změně souhlasu se stav načte znovu.
+                              key: ValueKey(_healthSharingConsent),
+                              sharingEnabled: _healthSharingConsent == true,
+                            ),
+                        ],
                       ),
                     ),
                   _buildSection(
@@ -260,6 +272,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (userId == null) return;
     if (enable && !await HealthConsent.showDialogFor(context)) return;
     await HealthConsent.set(userId, enable);
+    if (!enable) await BackgroundSync.disable();
     if (!mounted) return;
     setState(() => _healthSharingConsent = enable);
     if (!enable) {

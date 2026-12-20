@@ -26,6 +26,8 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Stejná verze jako v ios.yml a lokálně.
+          flutter-version: 3.44.9
 
       - name: Install dependencies
         run: flutter pub get
