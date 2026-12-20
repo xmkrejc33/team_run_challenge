@@ -7,6 +7,8 @@ import '../utils/helpers.dart';
 import '../utils/app_log.dart';
 import '../utils/health_consent.dart';
 import '../utils/health_helper.dart';
+import '../utils/run_tracking.dart';
+import '../widgets/autostart_prompt.dart';
 import 'app_menu.dart'; // Správný import pro buildAppMenu
 
 // Třída pro zobrazení domovské stránky s přehledem výzv a aktivit
@@ -35,6 +37,14 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
     super.initState();
     _loadChallengesForDashboard(); // Načítá výzvy pro domovskou stránku
     _initializeDashboard();
+    if (widget.syncOnStart && RunTracking.isSupported) _remindAutostart();
+  }
+
+  // Po odemčení restartovaného telefonu může systém aplikaci spouštět až po chvíli,
+  // proto se kontroluje se zpožděním.
+  Future<void> _remindAutostart() async {
+    await Future<void>.delayed(const Duration(seconds: 30));
+    if (mounted) await remindAutostartIfMissed(ScaffoldMessenger.of(context));
   }
 
   Future<void> _initializeDashboard() async {

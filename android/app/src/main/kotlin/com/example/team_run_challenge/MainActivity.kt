@@ -6,22 +6,79 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.contracts.ExerciseRouteRequestContract
 import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ExerciseRouteResult
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.lifecycle.lifecycleScope
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.time.Instant
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 class MainActivity : FlutterFragmentActivity() {
     private lateinit var methodChannel: MethodChannel
     private lateinit var permissionLauncher: ActivityResultLauncher<Set<String>>
     private var pendingResult: MethodChannel.Result? = null
+    private val runTracking = RunTrackingChannel(this)
+    private lateinit var routeLauncher: ActivityResultLauncher<String>
+    private var pendingRouteResult: MethodChannel.Result? = null
+
+    private val runningTypes = setOf(
+        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
+        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL,
+    )
+    private val runningWords = setOf("running", "run", "jog", "jogging", "běh", "běžet")
+
+    private fun mentionsRunning(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        val words = text.lowercase().split(Regex("[^\\p{L}]+"))
+        return words.any { it in runningWords }
+    }
+
+    private fun isRunning(record: ExerciseSessionRecord): Boolean =
+        runningTypes.contains(record.exerciseType) ||
+            mentionsRunning(record.title) ||
+            mentionsRunning(record.notes)
+
+    /**
+     * Zjistí, které běhy mají GPS trasu. Vrací jen počet bodů, ne souřadnice.
+     * Trasu cizí aplikace vrací Health Connect jen při čtení jednoho záznamu.
+     */
+    private suspend fun loadRouteInfo(startMillis: Long, endMillis: Long): List<Map<String, Any?>> {
+        val client = HealthConnectClient.getOrCreate(applicationContext)
+        val sessions = client.readRecords(
+            ReadRecordsRequest(
+                recordType = ExerciseSessionRecord::class,
+                timeRangeFilter = TimeRangeFilter.between(
+                    Instant.ofEpochMilli(startMillis),
+                    Instant.ofEpochMilli(endMillis),
+                ),
+            ),
+        ).records.filter(::isRunning)
+
+        return sessions.map { session ->
+            val record = client.readRecord(ExerciseSessionRecord::class, session.metadata.id).record
+            val route = record.exerciseRouteResult
+            mapOf(
+                "id" to session.metadata.id,
+                "startMillis" to session.startTime.toEpochMilli(),
+                "originPackage" to session.metadata.dataOrigin.packageName,
+                "status" to when (route) {
+                    is ExerciseRouteResult.Data -> "DATA"
+                    is ExerciseRouteResult.ConsentRequired -> "CONSENT_REQUIRED"
+                    else -> "NO_DATA"
+                },
+                "pointCount" to ((route as? ExerciseRouteResult.Data)?.exerciseRoute?.route?.size ?: 0),
+            )
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,10 +102,18 @@ class MainActivity : FlutterFragmentActivity() {
             pendingResult?.success(hasDistanceRead && hasExerciseRead && hasHistoryRead)
             pendingResult = null
         }
+
+        // Systémový dialog pro čtení trasy, kterou zapsala jiná aplikace.
+        routeLauncher = registerForActivityResult(ExerciseRouteRequestContract()) { route ->
+            Log.d("HealthConnect", "Route request result points=${route?.route?.size}")
+            pendingRouteResult?.success(route?.route?.size ?: 0)
+            pendingRouteResult = null
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        runTracking.attach(flutterEngine.dartExecutor.binaryMessenger)
 
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "team_run_challenge/health_connect")
         methodChannel.setMethodCallHandler { call, result ->
@@ -117,18 +182,6 @@ class MainActivity : FlutterFragmentActivity() {
                             )
                         }
 
-                        val runningTypes = setOf(
-                            ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
-                            ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL,
-                        )
-                        val runningWords = setOf("running", "run", "jog", "jogging", "běh", "běžet")
-
-                        fun mentionsRunning(text: String?): Boolean {
-                            if (text.isNullOrBlank()) return false
-                            val words = text.lowercase().split(Regex("[^\\p{L}]+"))
-                            return words.any { it in runningWords }
-                        }
-
                         response.records.forEach { record ->
                             Log.d(
                                 "HealthConnect",
@@ -137,11 +190,7 @@ class MainActivity : FlutterFragmentActivity() {
                         }
 
                         val runningSessions = response.records
-                            .filter { record ->
-                                runningTypes.contains(record.exerciseType) ||
-                                    mentionsRunning(record.title) ||
-                                    mentionsRunning(record.notes)
-                            }
+                            .filter(::isRunning)
                             .map { record ->
                                 mapOf(
                                     "startMillis" to record.startTime.toEpochMilli(),
@@ -205,22 +254,63 @@ class MainActivity : FlutterFragmentActivity() {
                         } else {
                             response.records.filter { it.metadata.dataOrigin.packageName == originPackage }
                         }
-                        val totalMeters = filtered.sumOf { it.distance.inMeters }
 
                         Log.d(
                             "HealthConnect",
-                            "getDistanceForSession totalRecords=${response.records.size} usedRecords=${filtered.size} totalMeters=$totalMeters",
+                            "getDistanceForSession totalRecords=${response.records.size} usedRecords=${filtered.size}",
                         )
                         result.success(
                             mapOf(
-                                "meters" to totalMeters,
                                 "totalRecordCount" to response.records.size,
                                 "usedRecordCount" to filtered.size,
+                                // Záznamy se mohou překrývat, vzdálenost z nich počítá sessionDistanceMeters v Dartu.
+                                "records" to filtered.map {
+                                    mapOf(
+                                        "startMillis" to it.startTime.toEpochMilli(),
+                                        "endMillis" to it.endTime.toEpochMilli(),
+                                        "meters" to it.distance.inMeters,
+                                    )
+                                },
                             ),
                         )
                     } catch (e: Exception) {
                         Log.e("HealthConnect", "Failed to load distance for session", e)
                         result.error("read_failed", e.message, null)
+                    }
+                }
+                "getRunRouteInfo" -> {
+                    val startMillis = call.argument<Long>("startMillis")
+                    val endMillis = call.argument<Long>("endMillis")
+                    if (startMillis == null || endMillis == null) {
+                        result.error("bad_args", "Missing startMillis/endMillis", null)
+                        return@setMethodCallHandler
+                    }
+                    lifecycleScope.launch {
+                        try {
+                            result.success(loadRouteInfo(startMillis, endMillis))
+                        } catch (e: Exception) {
+                            Log.e("HealthConnect", "Failed to load route info", e)
+                            result.error("read_failed", e.message, null)
+                        }
+                    }
+                }
+                "requestRouteAccess" -> {
+                    val sessionId = call.argument<String>("sessionId")
+                    if (sessionId.isNullOrBlank()) {
+                        result.error("bad_args", "Missing sessionId", null)
+                        return@setMethodCallHandler
+                    }
+                    if (pendingRouteResult != null) {
+                        result.error("busy", "Route request already running", null)
+                        return@setMethodCallHandler
+                    }
+                    pendingRouteResult = result
+                    try {
+                        routeLauncher.launch(sessionId)
+                    } catch (e: Exception) {
+                        Log.e("HealthConnect", "Route request failed", e)
+                        pendingRouteResult = null
+                        result.error("request_failed", e.message, null)
                     }
                 }
                 else -> {

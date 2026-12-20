@@ -29,7 +29,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Aplikace načítá běžecké aktivity a vzdálenost z Apple Health pro týmovou výzvu.</string>
+	<string>Aplikace načítá z Apple Health běžecké aktivity a vzdálenost pro týmovou výzvu. U tras běhů jen ověřuje, jestli existují, a nikam je neodesílá.</string>
 	<!-- Povinné pro každou aplikaci s HealthKitem (chyba 90683), i když nic nezapisuje. -->
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Aplikace do Apple Health nic nezapisuje, běžecké tréninky a vzdálenost z něj pouze čte.</string>
