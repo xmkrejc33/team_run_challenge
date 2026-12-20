@@ -27,6 +27,9 @@ class RunTrackingChannel(private val activity: FlutterFragmentActivity) {
 
     fun attach(messenger: BinaryMessenger) {
         MethodChannel(messenger, "team_run_challenge/run_tracking").setMethodCallHandler(::onMethodCall)
+        // Některé telefony (Xiaomi) nepustí aplikaci po restartu ani po aktualizaci,
+        // proto se rozpoznávání obnovuje i při jejím otevření. Opakovaná registrace nevadí.
+        if (RunTracking.isEnabled(activity)) RunTracking.register(activity.applicationContext) {}
     }
 
     private fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -45,7 +48,7 @@ class RunTrackingChannel(private val activity: FlutterFragmentActivity) {
                     return
                 }
                 RunTracking.setRunEndedAt(activity, 0L)
-                RunRecordingService.start(activity, "ručně")
+                RunRecordingService.startManual(activity)
                 result.success(null)
             }
             "stopRecording" -> {
@@ -57,17 +60,46 @@ class RunTrackingChannel(private val activity: FlutterFragmentActivity) {
                 result.success(null)
             }
             "openAppSettings" -> {
-                activity.startActivity(
-                    Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", activity.packageName, null),
-                    ),
-                )
+                openAppSettings()
+                result.success(null)
+            }
+            "autostartMissed" -> result.success(RunTracking.autostartMissed(activity))
+            "acknowledgeAutostart" -> {
+                RunTracking.markStartupSeen(activity)
+                result.success(null)
+            }
+            "openAutostartSettings" -> {
+                openAutostartSettings()
                 result.success(null)
             }
             else -> result.notImplemented()
         }
     }
+
+    private fun openAppSettings() {
+        activity.startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", activity.packageName, null),
+            ),
+        )
+    }
+
+    /** Obrazovka Xiaomi není veřejné rozhraní, proto s náhradou v běžném nastavení aplikace. */
+    private fun openAutostartSettings() {
+        if (hasAutostartSetting) {
+            try {
+                activity.startActivity(Intent("miui.intent.action.OP_AUTO_START"))
+                return
+            } catch (e: Exception) {
+                RunTracking.log(activity, "Nastavení automatického spouštění nejde otevřít: ${e.message}")
+            }
+        }
+        openAppSettings()
+    }
+
+    // Výrobce „Xiaomi“ mají i telefony Redmi a Poco.
+    private val hasAutostartSetting = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
 
     private fun status(): Map<String, Any> {
         fun granted(permission: String) = RunTracking.hasPermission(activity, permission)
@@ -80,6 +112,7 @@ class RunTrackingChannel(private val activity: FlutterFragmentActivity) {
             "backgroundLocation" to granted("android.permission.ACCESS_BACKGROUND_LOCATION"),
             "activityRecognition" to granted("android.permission.ACTIVITY_RECOGNITION"),
             "batteryUnrestricted" to power.isIgnoringBatteryOptimizations(activity.packageName),
+            "autostartSetting" to hasAutostartSetting,
             "recordings" to RunTracking.recordings(activity),
             "log" to RunTracking.readLog(activity),
         )
@@ -124,6 +157,7 @@ class RunTrackingChannel(private val activity: FlutterFragmentActivity) {
         RunTracking.setEnabled(activity, true)
         RunTracking.register(activity.applicationContext) { error ->
             if (error == null) {
+                RunTracking.markStartupSeen(activity)
                 result.success(null)
             } else {
                 RunTracking.setEnabled(activity, false)

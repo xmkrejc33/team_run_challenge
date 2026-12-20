@@ -69,6 +69,9 @@ class RunTrackingStatus {
   final bool backgroundLocation;
   final bool activityRecognition;
   final bool batteryUnrestricted;
+
+  /// Telefon má vlastní nastavení automatického spouštění, jehož stav nejde přečíst.
+  final bool autostartSetting;
   final List<RunRecording> recordings;
   final List<String> log;
 
@@ -80,6 +83,7 @@ class RunTrackingStatus {
         backgroundLocation = map['backgroundLocation'] as bool,
         activityRecognition = map['activityRecognition'] as bool,
         batteryUnrestricted = map['batteryUnrestricted'] as bool,
+        autostartSetting = map['autostartSetting'] as bool,
         recordings = [for (final item in map['recordings'] as List) RunRecording.fromMap(item as Map)],
         log = (map['log'] as List).cast<String>();
 
@@ -107,6 +111,12 @@ class RunTracking {
   static Future<void> stopRecording() => _channel.invokeMethod<void>('stopRecording');
   static Future<void> deleteRecordings() => _channel.invokeMethod<void>('deleteRecordings');
   static Future<void> openAppSettings() => _channel.invokeMethod<void>('openAppSettings');
+  static Future<void> openAutostartSettings() => _channel.invokeMethod<void>('openAutostartSettings');
+
+  /// Jestli systém aplikaci po posledním restartu nebo aktualizaci sám nespustil.
+  static Future<bool> autostartMissed() async =>
+      await _channel.invokeMethod<bool>('autostartMissed') ?? false;
+  static Future<void> acknowledgeAutostart() => _channel.invokeMethod<void>('acknowledgeAutostart');
 
   /// Běhy, se kterými se záznamy porovnávají. Chyba čtení výpis záznamů neblokuje.
   static Future<List<RunningSession>> recentSessions() async {

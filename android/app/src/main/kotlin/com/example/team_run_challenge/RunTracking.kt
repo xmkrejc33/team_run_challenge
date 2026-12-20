@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.ActivityRecognition
@@ -32,7 +33,12 @@ object RunTracking {
     private const val KEY_ENABLED = "enabled"
     private const val KEY_RUN_ENDED_AT = "run_ended_at"
     private const val KEY_CURRENT_FILE = "current_file"
-    private const val MAX_LOG_LINES = 200
+    private const val KEY_STARTUP_SEEN = "startup_seen"
+    private const val KEY_STOPPED_WALKING_AT = "stopped_walking_at"
+    private const val MAX_LOG_LINES = 400
+
+    /** Bod starší než tohle už s dalším souvisle nenavazuje. */
+    const val MAX_PENDING_GAP_MILLIS = 30_000L
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences("run_tracking", Context.MODE_PRIVATE)
@@ -48,12 +54,39 @@ object RunTracking {
     fun setRunEndedAt(context: Context, value: Long) =
         prefs(context).edit().putLong(KEY_RUN_ENDED_AT, value).apply()
 
+    /** Kdy po chůzi nastal klid (0 = chodí se). Podle toho končí naslouchání poloze. */
+    fun stoppedWalkingAt(context: Context) = prefs(context).getLong(KEY_STOPPED_WALKING_AT, 0L)
+
+    fun setStoppedWalkingAt(context: Context, value: Long) =
+        prefs(context).edit().putLong(KEY_STOPPED_WALKING_AT, value).apply()
+
     /** Soubor právě probíhajícího záznamu, aby na něj šlo po restartu služby navázat. */
     fun currentFile(context: Context): File? =
         prefs(context).getString(KEY_CURRENT_FILE, null)?.let { File(directory(context), it) }
 
     fun setCurrentFile(context: Context, file: File?) =
         prefs(context).edit().putString(KEY_CURRENT_FILE, file?.name).apply()
+
+    // ---------- Spustil nás systém po restartu a aktualizaci? ----------
+
+    /** Mění se s každým restartem telefonu a s každou aktualizací aplikace. */
+    private fun startupKey(context: Context): String {
+        val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        val updated = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        return "$boot/$updated"
+    }
+
+    /** Volá přijímač po spuštění systémem, jinak až potvrzení připomínky uživatelem. */
+    fun markStartupSeen(context: Context) =
+        prefs(context).edit().putString(KEY_STARTUP_SEEN, startupKey(context)).apply()
+
+    /** Systém od posledního restartu nebo aktualizace aplikaci sám nespustil. */
+    fun autostartMissed(context: Context): Boolean {
+        if (!isEnabled(context)) return false
+        val seen = prefs(context).getString(KEY_STARTUP_SEEN, null)
+        if (seen == null) markStartupSeen(context)
+        return seen != null && seen != startupKey(context)
+    }
 
     fun hasPermission(context: Context, permission: String) =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
@@ -138,9 +171,46 @@ object RunTracking {
         )
     }
 
+    // ---------- Dočasné body zachycené před rozpoznáním běhu ----------
+
+    /** Nemá příponu .csv, takže se mezi záznamy neukáže, dokud se běh nepotvrdí. */
+    fun pendingFile(context: Context) = File(directory(context), "pending.tmp")
+
+    fun lastPendingTime(context: Context): Long =
+        pendingTimes(context).lastOrNull() ?: 0L
+
+    private fun pendingTimes(context: Context): List<Long> {
+        val file = pendingFile(context)
+        if (!file.exists()) return emptyList()
+        return file.readLines().filter { it.count { c -> c == ',' } == 3 }
+            .mapNotNull { it.substringBefore(',').toLongOrNull() }
+    }
+
+    /**
+     * Běh se potvrdil: z dočasných bodů udělá začátek záznamu.
+     * Vrátí null, když žádné nejsou nebo na běh časově nenavazují.
+     */
+    fun promotePending(context: Context): File? {
+        val times = pendingTimes(context)
+        val now = System.currentTimeMillis()
+        if (times.isEmpty() || now - times.last() > MAX_PENDING_GAP_MILLIS) {
+            pendingFile(context).delete()
+            return null
+        }
+        val target = File(directory(context), "${times.first()}.csv")
+        if (target.exists() || !pendingFile(context).renameTo(target)) {
+            log(context, "Zachycený začátek se nepodařilo převzít")
+            pendingFile(context).delete()
+            return null
+        }
+        log(context, "Zachycený začátek: ${times.size} bodů, od ${(now - times.first()) / 1000} s před rozpoznáním běhu")
+        return target
+    }
+
     fun deleteRecordings(context: Context) {
         val current = currentFile(context)?.name
         recordingFiles(context).filter { it.name != current }.forEach { it.delete() }
+        pendingFile(context).delete()
         logFile(context).delete()
     }
 
@@ -175,7 +245,7 @@ object RunTracking {
                 transition(DetectedActivity.RUNNING, enter),
                 transition(DetectedActivity.RUNNING, ActivityTransition.ACTIVITY_TRANSITION_EXIT),
                 transition(DetectedActivity.IN_VEHICLE, enter),
-                // Jen do logu, aby bylo vidět, za co telefon běh případně zaměnil.
+                // Chůze spouští naslouchání poloze, ostatní ho ukončují.
                 transition(DetectedActivity.WALKING, enter),
                 transition(DetectedActivity.ON_BICYCLE, enter),
                 transition(DetectedActivity.STILL, enter),
@@ -223,9 +293,23 @@ class RunTransitionReceiver : BroadcastReceiver() {
             val ageSeconds = (SystemClock.elapsedRealtimeNanos() - event.elapsedRealTimeNanos) / 1_000_000_000
             RunTracking.log(context, "Pohyb: $name ${if (entered) "začátek" else "konec"} (před $ageSeconds s)")
 
+            if (entered) {
+                when (event.activityType) {
+                    DetectedActivity.WALKING -> {
+                        RunTracking.setStoppedWalkingAt(context, 0L)
+                        RunRecordingService.listen(context)
+                    }
+                    // Před startem se často stojí, proto se po zastavení ještě chvíli naslouchá.
+                    DetectedActivity.STILL ->
+                        RunTracking.setStoppedWalkingAt(context, System.currentTimeMillis())
+                    DetectedActivity.IN_VEHICLE, DetectedActivity.ON_BICYCLE ->
+                        RunTracking.setStoppedWalkingAt(context, 1L) // dávno = ukončit při nejbližší kontrole
+                }
+            }
+
             if (isRun && entered) {
                 RunTracking.setRunEndedAt(context, 0L)
-                RunRecordingService.start(context, "rozpoznaný běh")
+                RunRecordingService.startRun(context)
             } else if ((isRun || event.activityType == DetectedActivity.IN_VEHICLE) &&
                 RunTracking.runEndedAt(context) == 0L
             ) {
@@ -243,8 +327,10 @@ class RunTrackingRestartReceiver : BroadcastReceiver() {
         ) {
             return
         }
+        RunTracking.markStartupSeen(context)
         // Po restartu už žádné nahrávání neběží, i kdyby skončilo násilně.
         RunTracking.setCurrentFile(context, null)
+        RunTracking.pendingFile(context).delete()
         if (!RunTracking.isEnabled(context)) return
         val pending = goAsync()
         RunTracking.register(context.applicationContext) { pending.finish() }

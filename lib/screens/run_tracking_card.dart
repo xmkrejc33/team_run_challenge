@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../utils/health_helper.dart';
 import '../utils/run_tracking.dart';
+import '../widgets/autostart_prompt.dart';
 
 /// Ovládání zkušebního automatického záznamu trasy v diagnostice.
 class RunTrackingCard extends StatefulWidget {
@@ -83,6 +84,8 @@ class _RunTrackingCardState extends State<RunTrackingCard> with WidgetsBindingOb
           child: Text(
             'Když telefon rozpozná, že běžíte, aplikace začne nahrávat vaši polohu, '
             'i když je zavřená nebo se nepoužívá. Po skončení běhu nahrávání vypne.\n\n'
+            'Aby nechyběl začátek, už při chůzi dočasně ukládá polohu, pokud GPS zapne jiná '
+            'aplikace, třeba ta od hodinek. Když běh nezačne, tyto body smaže.\n\n'
             'Je to zkušební funkce. Trasa zůstává jen v tomto telefonu, nikam se neodesílá '
             'a zůstane uložená, dokud ji nesmažete tlačítkem „Smazat záznamy“.\n\n'
             'V dalším kroku povolte přesnou polohu a potom u polohy vyberte „Povolit vždy“.',
@@ -94,7 +97,12 @@ class _RunTrackingCardState extends State<RunTrackingCard> with WidgetsBindingOb
         ],
       ),
     );
-    if (agreed == true && mounted) await _run(RunTracking.enable);
+    if (agreed != true || !mounted) return;
+    await _run(RunTracking.enable);
+    final status = _status;
+    if (mounted && _error == null && status != null && status.enabled && status.autostartSetting) {
+      await showAutostartDialog(context);
+    }
   }
 
   @override
@@ -135,6 +143,11 @@ class _RunTrackingCardState extends State<RunTrackingCard> with WidgetsBindingOb
             child: Text('Otevřít nastavení aplikace'),
           ),
         ],
+        if (status.enabled && status.autostartSetting)
+          TextButton(
+            onPressed: () => showAutostartDialog(context),
+            child: const Text('Automatické spouštění po restartu'),
+          ),
         Wrap(
           spacing: 8,
           children: [
