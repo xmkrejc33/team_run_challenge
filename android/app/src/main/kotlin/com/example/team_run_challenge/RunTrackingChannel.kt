@@ -55,6 +55,14 @@ class RunTrackingChannel(private val activity: FlutterFragmentActivity) {
                 RunRecordingService.stop(activity)
                 result.success(null)
             }
+            "readRecording" -> {
+                val content = call.argument<String>("id")?.let { RunTracking.readRecording(activity, it) }
+                if (content == null) {
+                    result.error("not_found", "Záznam už v telefonu není", null)
+                } else {
+                    result.success(content)
+                }
+            }
             "deleteRecordings" -> {
                 RunTracking.deleteRecordings(activity)
                 result.success(null)

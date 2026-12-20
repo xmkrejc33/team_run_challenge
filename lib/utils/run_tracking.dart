@@ -1,10 +1,14 @@
 import 'package:flutter/services.dart';
+import 'package:latlong2/latlong.dart';
 
 import 'health_helper.dart';
 import 'platform.dart';
+import 'route_track.dart';
 
 /// Souhrn jednoho záznamu trasy uloženého v telefonu. Souřadnice neobsahuje.
 class RunRecording {
+  /// Název souboru v telefonu.
+  final String id;
   final DateTime start;
   final DateTime end;
   final int pointCount;
@@ -13,6 +17,7 @@ class RunRecording {
   final bool inProgress;
 
   const RunRecording({
+    required this.id,
     required this.start,
     required this.end,
     required this.pointCount,
@@ -22,6 +27,7 @@ class RunRecording {
   });
 
   factory RunRecording.fromMap(Map<dynamic, dynamic> map) => RunRecording(
+        id: map['id'] as String,
         start: DateTime.fromMillisecondsSinceEpoch(map['startMillis'] as int),
         end: DateTime.fromMillisecondsSinceEpoch(map['endMillis'] as int),
         pointCount: map['pointCount'] as int,
@@ -110,6 +116,25 @@ class RunTracking {
   static Future<void> startManual() => _channel.invokeMethod<void>('startManual');
   static Future<void> stopRecording() => _channel.invokeMethod<void>('stopRecording');
   static Future<void> deleteRecordings() => _channel.invokeMethod<void>('deleteRecordings');
+  /// Body záznamu pro zobrazení na mapě. Řádek = čas, šířka, délka, přesnost.
+  static Future<List<RoutePoint>> recordingPoints(RunRecording recording) async =>
+      parsePoints(await _channel.invokeMethod<String>('readRecording', {'id': recording.id}) ?? '');
+
+  static List<RoutePoint> parsePoints(String csv) {
+    final points = <RoutePoint>[];
+    for (final line in csv.split('\n')) {
+      // Poslední řádek může být po násilném ukončení aplikace neúplný.
+      final values = line.split(',').map((v) => double.tryParse(v.trim())).nonNulls.toList();
+      if (values.length != 4 || values[1].abs() > 90 || values[2].abs() > 180) continue;
+      points.add(RoutePoint(
+        DateTime.fromMillisecondsSinceEpoch(values[0].toInt()),
+        LatLng(values[1], values[2]),
+        values[3],
+      ));
+    }
+    return points;
+  }
+
   static Future<void> openAppSettings() => _channel.invokeMethod<void>('openAppSettings');
   static Future<void> openAutostartSettings() => _channel.invokeMethod<void>('openAutostartSettings');
 

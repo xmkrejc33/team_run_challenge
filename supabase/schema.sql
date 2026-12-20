@@ -1,4 +1,4 @@
--- Aktuální schéma databáze Team Run Challenge (stav produkce k 2026-12-13).
+-- Aktuální schéma databáze Team Run Challenge (stav produkce k 2026-12-19).
 -- Slouží jako dokumentace a pro založení NOVÉ, prázdné databáze Supabase.
 -- Na existující databázi nespouštět. Neobsahuje žádná data.
 
@@ -51,7 +51,6 @@ create table public.activities (
   deleted boolean default false not null,
   end_time timestamp with time zone,
   km double precision default '0'::double precision,
-  runner_name text,
   start_time timestamp with time zone,
   team_name text not null,
   user_id uuid,

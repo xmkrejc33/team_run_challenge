@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../utils/health_helper.dart';
 import '../utils/run_tracking.dart';
 import '../widgets/autostart_prompt.dart';
+import 'route_map_screen.dart';
 
 /// Ovládání zkušebního automatického záznamu trasy v diagnostice.
 class RunTrackingCard extends StatefulWidget {
@@ -172,7 +173,24 @@ class _RunTrackingCardState extends State<RunTrackingCard> with WidgetsBindingOb
         for (final recording in status.recordings.reversed)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: Text(recording.describe(_sessions)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(recording.describe(_sessions)),
+                TextButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => RouteMapScreen(
+                        recording: recording,
+                        session: recording.matchingSession(_sessions),
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.map_outlined),
+                  label: const Text('Zobrazit na mapě'),
+                ),
+              ],
+            ),
           ),
         if (status.log.isNotEmpty)
           Text(
