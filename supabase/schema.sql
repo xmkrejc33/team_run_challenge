@@ -1,4 +1,4 @@
--- Aktuální schéma databáze Team Run Challenge (stav produkce k 2026-12-19).
+-- Aktuální schéma databáze Team Run Challenge (stav produkce k 2026-12-20).
 -- Slouží jako dokumentace a pro založení NOVÉ, prázdné databáze Supabase.
 -- Na existující databázi nespouštět. Neobsahuje žádná data.
 
