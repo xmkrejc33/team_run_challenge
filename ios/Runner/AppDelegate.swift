@@ -8,6 +8,8 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    // Musí být hotové při každém startu, i když aplikaci na pozadí spustil HealthKit.
+    BackgroundSync.shared.start()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -15,6 +17,7 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HealthKitBridge") {
       HealthKitBridge.register(with: registrar)
+      BackgroundSync.shared.attach(messenger: registrar.messenger())
     }
   }
 }
@@ -296,7 +299,7 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
     store.execute(query)
   }
 
-  private func workoutDistanceMeters(_ workout: HKWorkout) -> Double? {
+  func workoutDistanceMeters(_ workout: HKWorkout) -> Double? {
     if #available(iOS 16.0, *) {
       if let sum = workout.statistics(for: distanceType)?.sumQuantity() {
         return sum.doubleValue(for: .meter())
@@ -305,7 +308,7 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
     return workout.totalDistance?.doubleValue(for: .meter())
   }
 
-  private func sumDistanceFromSource(workout: HKWorkout, completion: @escaping (Double) -> Void) {
+  func sumDistanceFromSource(workout: HKWorkout, completion: @escaping (Double) -> Void) {
     let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
       HKQuery.predicateForSamples(withStart: workout.startDate, end: workout.endDate, options: []),
       HKQuery.predicateForObjects(from: [workout.sourceRevision.source]),
@@ -334,7 +337,7 @@ final class HealthKitBridge: NSObject, FlutterPlugin {
     return Date(timeIntervalSince1970: number.doubleValue / 1000.0)
   }
 
-  private static func millis(_ date: Date) -> Int64 {
+  static func millis(_ date: Date) -> Int64 {
     Int64((date.timeIntervalSince1970 * 1000.0).rounded())
   }
 

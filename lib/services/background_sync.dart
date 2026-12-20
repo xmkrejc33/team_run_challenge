@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../utils/health_helper.dart';
-import '../utils/platform.dart';
 import 'supabase_service.dart';
 
 class BackgroundSyncStatus {
@@ -23,6 +22,9 @@ class BackgroundSyncStatus {
   /// Telefon má vlastní nastavení automatického spouštění, jehož stav nejde přečíst.
   final bool autostartSetting;
 
+  /// Jen iOS: uživatel má vypnuté Aktualizace na pozadí.
+  final bool backgroundRefreshOff;
+
   BackgroundSyncStatus.fromMap(Map<dynamic, dynamic> map)
       : supported = map['supported'] as bool,
         permission = map['permission'] as bool,
@@ -32,18 +34,19 @@ class BackgroundSyncStatus {
             : DateTime.fromMillisecondsSinceEpoch(map['lastRunAt'] as int),
         lastResult = map['lastResult'] as String?,
         pausedWhenUnused = map['pausedWhenUnused'] as bool,
-        autostartSetting = map['autostartSetting'] as bool;
+        autostartSetting = map['autostartSetting'] as bool,
+        backgroundRefreshOff = map['backgroundRefreshOff'] == true;
 
   bool get isOn => userId != null && permission;
 }
 
-/// Ukládání běhů se zavřenou aplikací (zatím jen Android). Odesílá je nativní
-/// úloha s vlastním klíčem zařízení, protože přihlášení je jen jedno a souběh
-/// s otevřenou aplikací by ho mohl zneplatnit.
+/// Ukládání běhů se zavřenou aplikací. Odesílá je nativní kód s vlastním klíčem
+/// zařízení, protože přihlášení je jen jedno a souběh s otevřenou aplikací by ho
+/// mohl zneplatnit.
 class BackgroundSync {
   static const MethodChannel _channel = MethodChannel('team_run_challenge/background_sync');
 
-  static bool get isSupported => HealthHelper.isSupported && isAndroid;
+  static bool get isSupported => HealthHelper.isSupported;
 
   static Future<BackgroundSyncStatus> status() async =>
       BackgroundSyncStatus.fromMap((await _channel.invokeMethod<Map<dynamic, dynamic>>('status'))!);
@@ -53,12 +56,17 @@ class BackgroundSync {
     if (await _channel.invokeMethod<bool>('requestPermission') != true) return false;
     await _clear();
     final deviceKey = await SupabaseService.client.rpc<String>('register_sync_device');
-    await _channel.invokeMethod<void>('configure', {
-      'url': kSupabaseUrl,
-      'apiKey': kSupabasePublishableKey,
-      'deviceKey': deviceKey,
-      'userId': userId,
-    });
+    try {
+      await _channel.invokeMethod<void>('configure', {
+        'url': kSupabaseUrl,
+        'apiKey': kSupabasePublishableKey,
+        'deviceKey': deviceKey,
+        'userId': userId,
+      });
+    } catch (_) {
+      await _removeKey(deviceKey);
+      rethrow;
+    }
     return true;
   }
 
@@ -73,7 +81,10 @@ class BackgroundSync {
 
   static Future<void> _clear() async {
     final deviceKey = await _channel.invokeMethod<String>('clear');
-    if (deviceKey == null) return;
+    if (deviceKey != null) await _removeKey(deviceKey);
+  }
+
+  static Future<void> _removeKey(String deviceKey) async {
     try {
       await SupabaseService.client.rpc<void>('remove_sync_device', params: {'device_key': deviceKey});
     } catch (e) {
@@ -82,16 +93,17 @@ class BackgroundSync {
     }
   }
 
-  static Future<void> openUnusedAppSettings() => _channel.invokeMethod<void>('openUnusedAppSettings');
+  static Future<void> openBackgroundSettings() => _channel.invokeMethod<void>('openBackgroundSettings');
 
   /// Stav pro diagnostiku.
   static Future<String> describe() async {
     try {
       final current = await status();
-      if (!current.supported) return 'Health Connect neumí čtení na pozadí';
+      if (!current.supported) return '${HealthHelper.providerName} neumí čtení na pozadí';
       if (current.userId == null) return 'vypnuto';
       final lastRun = current.lastRunAt?.toString().substring(0, 19) ?? 'zatím neproběhlo';
       return '${current.permission ? 'zapnuto' : 'chybí oprávnění'}, '
+          '${current.backgroundRefreshOff ? 'vypnuté Aktualizace na pozadí, ' : ''}'
           'naposledy $lastRun: ${current.lastResult ?? '–'}';
     } on PlatformException catch (e) {
       return 'chyba: ${e.message}';

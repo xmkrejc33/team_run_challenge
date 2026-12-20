@@ -51,7 +51,7 @@ class BackgroundSyncChannel(private val activity: FlutterFragmentActivity) {
                 null
             }
             "clear" -> reply(result) { BackgroundSync.clear(activity.applicationContext) }
-            "openUnusedAppSettings" -> reply(result) {
+            "openBackgroundSettings" -> reply(result) {
                 openUnusedAppSettings()
                 null
             }

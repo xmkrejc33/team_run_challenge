@@ -12,8 +12,8 @@ platform :ios do
     )
   end
 
-  # Jednorázově: vytvoří distribuční certifikát a App Store profil
-  # a uloží je zašifrované do repozitáře certificates.
+  # Vytvoří distribuční certifikát (pokud chybí) a nový App Store profil a uloží je
+  # zašifrované do repozitáře certificates. Spustit znovu po změně Runner.entitlements.
   lane :certificates do
     setup_ci
     match(
@@ -21,6 +21,7 @@ platform :ios do
       app_identifier: BUNDLE_ID,
       git_url: CERTIFICATES_REPO,
       readonly: false,
+      force: true, # profil se starými oprávněními by jinak zůstal
       api_key: asc_api_key
     )
   end

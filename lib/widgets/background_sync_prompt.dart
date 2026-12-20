@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/background_sync.dart';
 import '../services/supabase_service.dart';
 import '../utils/app_log.dart';
+import '../utils/health_helper.dart';
 import 'autostart_prompt.dart';
 
 /// Vysvětlí, co se bude odesílat, a po souhlasu ukládání na pozadí zapne.
@@ -14,13 +15,13 @@ Future<bool> askToEnableBackgroundSync(BuildContext context, String userId) asyn
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Ukládat běhy i při zavřené aplikaci?'),
-      content: const SingleChildScrollView(
+      content: SingleChildScrollView(
         child: Text(
-          'Aplikace zhruba jednou za hodinu zkontroluje Health Connect a nové běhy sama odešle '
+          '${HealthHelper.isAppleHealth ? 'Když v Apple Health přibude běh, aplikace ho sama odešle ' : 'Aplikace zhruba jednou za hodinu zkontroluje Health Connect a nové běhy sama odešle '}'
           'do týmové výzvy, i když ji neotevřete.\n\n'
           'Odesílá se totéž co při otevření: datum a čas začátku a konce běhu a vzdálenost. '
           'Uvidí je ostatní přihlášení uživatelé.\n\n'
-          'V dalším okně prosím povolte přístup k datům na pozadí. '
+          '${HealthHelper.isAppleHealth ? 'Aplikaci nezavírejte přejetím nahoru v přehledu aplikací, jinak se do dalšího otevření nic neodešle. ' : 'V dalším okně prosím povolte přístup k datům na pozadí. '}'
           'Ukládání můžete kdykoli vypnout v Nastavení.',
         ),
       ),
@@ -134,7 +135,10 @@ class _BackgroundSyncTilesState extends State<BackgroundSyncTiles> with WidgetsB
                 ? 'Health Connect v tomto telefonu to neumí. Zkuste ho aktualizovat.'
                 : status.userId != null && !status.permission
                     ? 'Chybí povolení v Health Connect. Zapněte znovu.'
-                    : 'Nové běhy se odešlou samy, obvykle do hodiny nebo dvou.',
+                    : HealthHelper.isAppleHealth
+                        ? 'Nové běhy se odešlou samy po odemčení telefonu. Aplikaci nezavírejte '
+                            'přejetím nahoru v přehledu aplikací.'
+                        : 'Nové běhy se odešlou samy, obvykle do hodiny nebo dvou.',
           ),
           value: status.isOn,
           onChanged: canChange ? _set : null,
@@ -147,7 +151,14 @@ class _BackgroundSyncTilesState extends State<BackgroundSyncTiles> with WidgetsB
               'Když aplikaci několik měsíců neotevřete, telefon jí odebere oprávnění. '
               'Klepněte a vypněte pozastavení nepoužívané aplikace.',
             ),
-            onTap: BackgroundSync.openUnusedAppSettings,
+            onTap: BackgroundSync.openBackgroundSettings,
+          ),
+        if (status.isOn && status.backgroundRefreshOff)
+          const ListTile(
+            leading: Icon(Icons.sync_disabled),
+            title: Text('Zapněte Aktualizace na pozadí'),
+            subtitle: Text('V Nastavení iPhonu jsou pro tuto aplikaci vypnuté, běhy se na pozadí neodešlou.'),
+            onTap: BackgroundSync.openBackgroundSettings,
           ),
         if (status.isOn && status.autostartSetting)
           ListTile(

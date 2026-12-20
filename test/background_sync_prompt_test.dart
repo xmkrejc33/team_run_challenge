@@ -76,7 +76,7 @@ void main() {
     await pumpApp(tester, userId: 'u1', body: const BackgroundSyncTiles(sharingEnabled: true));
     expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
     await tester.tap(find.text('Neuspávat nepoužívanou aplikaci'));
-    expect(calls.last, 'openUnusedAppSettings');
+    expect(calls.last, 'openBackgroundSettings');
   });
 
   testWidgets('bez souhlasu se sdílením nejde ukládání zapnout', (tester) async {
