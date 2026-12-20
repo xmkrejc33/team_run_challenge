@@ -133,6 +133,10 @@ object RunTracking {
         return recordingFiles(context).mapNotNull { summarize(it, it.name == current) }
     }
 
+    /** Obsah záznamu pro mapu; null, když mezitím zmizel. */
+    fun readRecording(context: Context, id: String): String? =
+        recordingFiles(context).firstOrNull { it.name == id }?.readText()
+
     private fun summarize(file: File, inProgress: Boolean): Map<String, Any>? {
         var count = 0
         var first = 0L
@@ -162,6 +166,7 @@ object RunTracking {
         }
         if (count == 0) return null
         return mapOf(
+            "id" to file.name,
             "startMillis" to first,
             "endMillis" to last,
             "pointCount" to count,

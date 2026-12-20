@@ -5,6 +5,7 @@ import 'package:team_run_challenge/utils/run_tracking.dart';
 void main() {
   final base = DateTime(2026, 12, 18, 6);
   RunRecording recording(int fromSeconds, int toSeconds) => RunRecording(
+        id: 'test.csv',
         start: base.add(Duration(seconds: fromSeconds)),
         end: base.add(Duration(seconds: toSeconds)),
         pointCount: 100,
