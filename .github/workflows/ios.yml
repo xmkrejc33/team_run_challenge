@@ -95,7 +95,9 @@ jobs:
 
       - name: Unit testy nativního kódu
         timeout-minutes: 20
+        # Kouřový test nechá v nastavení sestavení odkaz na svůj smazaný dočasný soubor.
         run: |
+          flutter build ios --simulator --debug --config-only
           xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
             -destination "id=${{ steps.sim.outputs.udid }}" -only-testing:RunnerTests \
             CODE_SIGNING_ALLOWED=NO -quiet
