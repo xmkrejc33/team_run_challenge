@@ -10,6 +10,9 @@ const String kSupabasePublishableKey =
   'sb_publishable_3BzkICJSF9v52DDBZwPcrg_Zyi_JgJi';
 
 class SupabaseService {
+  /// Kód Postgresu pro porušení unikátního klíče.
+  static const String _uniqueViolation = '23505';
+
   static final client = Supabase.instance.client;
 
   /// Smaže účet přihlášeného uživatele včetně jeho aktivit a profilu
@@ -413,6 +416,7 @@ class SupabaseService {
       }
 
       var insertedCount = 0;
+      var alreadyStored = 0;
       Object? lastInsertError;
       for (final row in insertPayload) {
         try {
@@ -420,6 +424,15 @@ class SupabaseService {
           await client.from('activities').insert(row);
           insertedCount++;
           debugPrint('Activity restore: activities insert succeeded');
+        } on PostgrestException catch (e) {
+          if (e.code == _uniqueViolation) {
+            // Běh mezitím uložila úloha na pozadí.
+            debugPrint('Activity restore: activity already stored');
+            alreadyStored++;
+            continue;
+          }
+          debugPrint('Rejected activity row: ${formatBackendError(e, context: 'activities insert')}');
+          lastInsertError = e;
         } catch (e) {
           debugPrint(
             'Rejected activity row: ${formatBackendError(e, context: 'activities insert')}',
@@ -428,7 +441,7 @@ class SupabaseService {
         }
       }
 
-      if (insertedCount == 0) {
+      if (insertedCount == 0 && alreadyStored == 0) {
         throw Exception('Nepodařilo se uložit žádnou aktivitu do Supabase: $lastInsertError');
       }
 

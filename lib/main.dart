@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'screens/auth_screen.dart';
 import 'screens/dashboard_screen.dart';
+import 'services/background_sync.dart';
 import 'utils/app_log.dart';
 
 const String kSupabaseUrl = 'https://xfnfzgragzlwhefniawp.supabase.co';
@@ -16,6 +17,14 @@ Future<void> main() async {
   await Supabase.initialize(
     url: kSupabaseUrl,
     publishableKey: kSupabasePublishableKey,
+  );
+
+  // Po odhlášení (i po smazání účtu) se nesmí na pozadí nic odesílat.
+  Supabase.instance.client.auth.onAuthStateChange.listen(
+    (state) {
+      if (state.event == AuthChangeEvent.signedOut) BackgroundSync.disable();
+    },
+    onError: (Object e) => debugPrint('Stav přihlášení: $e'),
   );
 
   // Spuštění aplikace TeamChallengeApp

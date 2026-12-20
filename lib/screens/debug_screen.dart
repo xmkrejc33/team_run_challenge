@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../services/background_sync.dart';
 import '../utils/app_log.dart';
 import '../utils/health_consent.dart';
 import '../utils/health_helper.dart';
@@ -52,6 +53,9 @@ class _DebugScreenState extends State<DebugScreen> {
         // iOS neprozrazuje, zda uživatel čtení povolil; jen zda se už ptal.
         info['Žádost o oprávnění'] = await HealthHelper.authorizationRequestStatus();
       }
+    }
+    if (BackgroundSync.isSupported) {
+      info['Ukládání na pozadí'] = await BackgroundSync.describe();
     }
     final nativeLog = await HealthHelper.nativeLog();
     if (!mounted) return;

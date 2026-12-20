@@ -8,11 +8,8 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.contracts.ExerciseRouteRequestContract
 import androidx.health.connect.client.records.DistanceRecord
-import androidx.health.connect.client.records.ExerciseRouteResult
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
-import androidx.health.connect.client.request.ReadRecordsRequest
-import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.lifecycle.lifecycleScope
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -27,58 +24,9 @@ class MainActivity : FlutterFragmentActivity() {
     private lateinit var permissionLauncher: ActivityResultLauncher<Set<String>>
     private var pendingResult: MethodChannel.Result? = null
     private val runTracking = RunTrackingChannel(this)
+    private val backgroundSync = BackgroundSyncChannel(this)
     private lateinit var routeLauncher: ActivityResultLauncher<String>
     private var pendingRouteResult: MethodChannel.Result? = null
-
-    private val runningTypes = setOf(
-        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
-        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL,
-    )
-    private val runningWords = setOf("running", "run", "jog", "jogging", "běh", "běžet")
-
-    private fun mentionsRunning(text: String?): Boolean {
-        if (text.isNullOrBlank()) return false
-        val words = text.lowercase().split(Regex("[^\\p{L}]+"))
-        return words.any { it in runningWords }
-    }
-
-    private fun isRunning(record: ExerciseSessionRecord): Boolean =
-        runningTypes.contains(record.exerciseType) ||
-            mentionsRunning(record.title) ||
-            mentionsRunning(record.notes)
-
-    /**
-     * Zjistí, které běhy mají GPS trasu. Vrací jen počet bodů, ne souřadnice.
-     * Trasu cizí aplikace vrací Health Connect jen při čtení jednoho záznamu.
-     */
-    private suspend fun loadRouteInfo(startMillis: Long, endMillis: Long): List<Map<String, Any?>> {
-        val client = HealthConnectClient.getOrCreate(applicationContext)
-        val sessions = client.readRecords(
-            ReadRecordsRequest(
-                recordType = ExerciseSessionRecord::class,
-                timeRangeFilter = TimeRangeFilter.between(
-                    Instant.ofEpochMilli(startMillis),
-                    Instant.ofEpochMilli(endMillis),
-                ),
-            ),
-        ).records.filter(::isRunning)
-
-        return sessions.map { session ->
-            val record = client.readRecord(ExerciseSessionRecord::class, session.metadata.id).record
-            val route = record.exerciseRouteResult
-            mapOf(
-                "id" to session.metadata.id,
-                "startMillis" to session.startTime.toEpochMilli(),
-                "originPackage" to session.metadata.dataOrigin.packageName,
-                "status" to when (route) {
-                    is ExerciseRouteResult.Data -> "DATA"
-                    is ExerciseRouteResult.ConsentRequired -> "CONSENT_REQUIRED"
-                    else -> "NO_DATA"
-                },
-                "pointCount" to ((route as? ExerciseRouteResult.Data)?.exerciseRoute?.route?.size ?: 0),
-            )
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,6 +62,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         runTracking.attach(flutterEngine.dartExecutor.binaryMessenger)
+        backgroundSync.attach(flutterEngine.dartExecutor.binaryMessenger)
 
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "team_run_challenge/health_connect")
         methodChannel.setMethodCallHandler { call, result ->
@@ -169,42 +118,22 @@ class MainActivity : FlutterFragmentActivity() {
                     }
 
                     try {
-                        val client = HealthConnectClient.getOrCreate(applicationContext)
-                        val response = runBlocking {
-                            client.readRecords(
-                                ReadRecordsRequest(
-                                    recordType = ExerciseSessionRecord::class,
-                                    timeRangeFilter = TimeRangeFilter.between(
-                                        Instant.ofEpochMilli(startMillis),
-                                        Instant.ofEpochMilli(endMillis),
-                                    ),
-                                ),
+                        val sessions = runBlocking {
+                            HealthReader(applicationContext).runningSessions(
+                                Instant.ofEpochMilli(startMillis),
+                                Instant.ofEpochMilli(endMillis),
                             )
                         }
-
-                        response.records.forEach { record ->
-                            Log.d(
-                                "HealthConnect",
-                                "Session exerciseType=${record.exerciseType} title=${record.title} notes=${record.notes} start=${record.startTime} end=${record.endTime}",
-                            )
-                        }
-
-                        val runningSessions = response.records
-                            .filter(::isRunning)
-                            .map { record ->
-                                mapOf(
-                                    "startMillis" to record.startTime.toEpochMilli(),
-                                    "endMillis" to record.endTime.toEpochMilli(),
-                                    "exerciseType" to record.exerciseType,
-                                    "originPackage" to record.metadata.dataOrigin.packageName,
-                                )
-                            }
-
-                        Log.d("HealthConnect", "Loaded ${response.records.size} total exercise sessions, ${runningSessions.size} running sessions")
                         result.success(
                             mapOf(
-                                "totalSessions" to response.records.size,
-                                "runningSessions" to runningSessions,
+                                "runningSessions" to sessions.map { record ->
+                                    mapOf(
+                                        "startMillis" to record.startTime.toEpochMilli(),
+                                        "endMillis" to record.endTime.toEpochMilli(),
+                                        "exerciseType" to record.exerciseType,
+                                        "originPackage" to record.metadata.dataOrigin.packageName,
+                                    )
+                                },
                             ),
                         )
                     } catch (e: Exception) {
@@ -226,49 +155,24 @@ class MainActivity : FlutterFragmentActivity() {
                     }
 
                     try {
-                        val client = HealthConnectClient.getOrCreate(applicationContext)
-                        val response = runBlocking {
-                            client.readRecords(
-                                ReadRecordsRequest(
-                                    recordType = DistanceRecord::class,
-                                    timeRangeFilter = TimeRangeFilter.between(
-                                        Instant.ofEpochMilli(startMillis),
-                                        Instant.ofEpochMilli(endMillis),
-                                    ),
-                                ),
+                        val distance = runBlocking {
+                            HealthReader(applicationContext).distanceRecords(
+                                Instant.ofEpochMilli(startMillis),
+                                Instant.ofEpochMilli(endMillis),
+                                originPackage,
                             )
                         }
-
-                        response.records.forEach { record ->
-                            Log.d(
-                                "HealthConnect",
-                                "Distance record origin=${record.metadata.dataOrigin.packageName} meters=${record.distance.inMeters} start=${record.startTime} end=${record.endTime}",
-                            )
-                        }
-
-                        // Pokud známe aplikaci, která záznam cvičení vytvořila, počítáme jen její
-                        // vzdálenost - jinak by se při více zdrojích (telefon + hodinky + jiná appka)
-                        // vzdálenost sčítala vícekrát za stejný běh.
-                        val filtered = if (originPackage.isNullOrBlank()) {
-                            response.records
-                        } else {
-                            response.records.filter { it.metadata.dataOrigin.packageName == originPackage }
-                        }
-
-                        Log.d(
-                            "HealthConnect",
-                            "getDistanceForSession totalRecords=${response.records.size} usedRecords=${filtered.size}",
-                        )
                         result.success(
                             mapOf(
-                                "totalRecordCount" to response.records.size,
-                                "usedRecordCount" to filtered.size,
-                                // Záznamy se mohou překrývat, vzdálenost z nich počítá sessionDistanceMeters v Dartu.
-                                "records" to filtered.map {
+                                "meters" to sessionDistanceMeters(distance.entries, startMillis, endMillis),
+                                "totalRecordCount" to distance.totalRecordCount,
+                                "usedRecordCount" to distance.entries.size,
+                                // Jednotlivé záznamy jen pro log v diagnostice.
+                                "records" to distance.entries.map {
                                     mapOf(
-                                        "startMillis" to it.startTime.toEpochMilli(),
-                                        "endMillis" to it.endTime.toEpochMilli(),
-                                        "meters" to it.distance.inMeters,
+                                        "startMillis" to it.startMillis,
+                                        "endMillis" to it.endMillis,
+                                        "meters" to it.meters,
                                     )
                                 },
                             ),
@@ -287,7 +191,12 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     lifecycleScope.launch {
                         try {
-                            result.success(loadRouteInfo(startMillis, endMillis))
+                            result.success(
+                                HealthReader(applicationContext).routeInfo(
+                                    Instant.ofEpochMilli(startMillis),
+                                    Instant.ofEpochMilli(endMillis),
+                                ),
+                            )
                         } catch (e: Exception) {
                             Log.e("HealthConnect", "Failed to load route info", e)
                             result.error("read_failed", e.message, null)

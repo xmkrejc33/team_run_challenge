@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/background_sync.dart';
 import '../services/supabase_service.dart';
 import '../utils/helpers.dart';
 import '../utils/app_log.dart';
@@ -9,6 +11,7 @@ import '../utils/health_consent.dart';
 import '../utils/health_helper.dart';
 import '../utils/run_tracking.dart';
 import '../widgets/autostart_prompt.dart';
+import '../widgets/background_sync_prompt.dart';
 import 'app_menu.dart'; // Správný import pro buildAppMenu
 
 // Třída pro zobrazení domovské stránky s přehledem výzv a aktivit
@@ -265,6 +268,8 @@ class _ChallengeDashboardState extends State<ChallengeDashboard> {
             : 'Synchronizace dokončena. Nové aktivity nebyly nalezeny.',
         insertedCount > 0 ? Colors.green : Colors.blue,
       );
+      // Bez čekání, ať během dialogu neběží indikátor synchronizace.
+      if (BackgroundSync.isSupported) unawaited(offerBackgroundSync(context, profile['user_id'].toString()));
     } catch (e) {
       AppLog.error('Synchronizace zdraví: $e');
       if (mounted) {

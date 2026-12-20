@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'platform.dart';
-import 'session_distance.dart';
 
 /// Nalezená běžecká ExerciseSession, případně s identifikací aplikace,
 /// která ji do Health Connect zapsala (kvůli filtrování vzdálenosti).
@@ -127,11 +126,9 @@ class HealthHelper {
           'originPackage': originPackage,
         },
       );
-      // Android vrací jednotlivé záznamy, které se mohou překrývat; iOS rovnou vzdálenost běhu.
+      final meters = (response?['meters'] as num?)?.toDouble() ?? 0.0;
+      // Android k výsledku přidává i jednotlivé záznamy, jen pro log v diagnostice.
       final records = response?['records'] as List?;
-      final meters = records == null
-          ? (response?['meters'] as num?)?.toDouble() ?? 0.0
-          : sessionDistanceMeters([for (final r in records) DistanceEntry.fromMap(r as Map)], start, end);
       debugPrint(
         'HealthHelper: getDistanceForSession meters=$meters '
         'used=${response?['usedRecordCount']}/${response?['totalRecordCount']}',
