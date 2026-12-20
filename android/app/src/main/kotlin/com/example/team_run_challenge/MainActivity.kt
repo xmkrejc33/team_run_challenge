@@ -254,17 +254,23 @@ class MainActivity : FlutterFragmentActivity() {
                         } else {
                             response.records.filter { it.metadata.dataOrigin.packageName == originPackage }
                         }
-                        val totalMeters = filtered.sumOf { it.distance.inMeters }
 
                         Log.d(
                             "HealthConnect",
-                            "getDistanceForSession totalRecords=${response.records.size} usedRecords=${filtered.size} totalMeters=$totalMeters",
+                            "getDistanceForSession totalRecords=${response.records.size} usedRecords=${filtered.size}",
                         )
                         result.success(
                             mapOf(
-                                "meters" to totalMeters,
                                 "totalRecordCount" to response.records.size,
                                 "usedRecordCount" to filtered.size,
+                                // Záznamy se mohou překrývat, vzdálenost z nich počítá sessionDistanceMeters v Dartu.
+                                "records" to filtered.map {
+                                    mapOf(
+                                        "startMillis" to it.startTime.toEpochMilli(),
+                                        "endMillis" to it.endTime.toEpochMilli(),
+                                        "meters" to it.distance.inMeters,
+                                    )
+                                },
                             ),
                         )
                     } catch (e: Exception) {

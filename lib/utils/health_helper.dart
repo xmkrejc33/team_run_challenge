@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'platform.dart';
+import 'session_distance.dart';
 
 /// Nalezená běžecká ExerciseSession, případně s identifikací aplikace,
 /// která ji do Health Connect zapsala (kvůli filtrování vzdálenosti).
@@ -126,11 +127,23 @@ class HealthHelper {
           'originPackage': originPackage,
         },
       );
-      final meters = (response?['meters'] as num?)?.toDouble() ?? 0.0;
+      // Android vrací jednotlivé záznamy, které se mohou překrývat; iOS rovnou vzdálenost běhu.
+      final records = response?['records'] as List?;
+      final meters = records == null
+          ? (response?['meters'] as num?)?.toDouble() ?? 0.0
+          : sessionDistanceMeters([for (final r in records) DistanceEntry.fromMap(r as Map)], start, end);
       debugPrint(
         'HealthHelper: getDistanceForSession meters=$meters '
         'used=${response?['usedRecordCount']}/${response?['totalRecordCount']}',
       );
+      if (records != null && records.length > 1) {
+        String time(Object? millis) =>
+            DateTime.fromMillisecondsSinceEpoch(millis as int).toString().substring(11, 19);
+        debugPrint('HealthHelper: záznamy vzdálenosti pro běh ${start.toLocal().toString().substring(0, 19)}: '
+            '${records.take(20).map((r) => '${time(r['startMillis'])}–${time(r['endMillis'])} '
+                '${(r['meters'] as num).round()} m').join(', ')}'
+            '${records.length > 20 ? ', … celkem ${records.length}' : ''}');
+      }
       return meters;
     } catch (e) {
       debugPrint('HealthHelper: getDistanceForSession failed: $e');
